@@ -28,7 +28,7 @@ One warm neutral family locked across light and dark mode, with one singular cor
 - **Coral Tint** (`#FDF0EC` light / `#291E1B` dark) — Soft subtle icon wells and pills
 
 ## 3. Typography Rules
-- **Display:** `Caveat` (`font-display`, existing `--font-display` token) — Used with restraint for expressive headings, balanced line breaks, and relaxed descender clearance (`leading-[1.08]` minimum).
+- **Display:** `Caveat` (`font-display`, existing `--font-display` token) — CampusHub's signature voice. Use it in **sentence case** (never all-caps) with generous line-height (`leading-[1.06]`–`leading-[1.08]`) on primary `<h1>` greetings, sign-in welcome headings, and section titles. Keep tabs, buttons, badges, KPIs, and body copy crisp in `Plus Jakarta Sans`.
 - **Body:** `Plus Jakarta Sans` (`font-body`, existing `--font-body` token) — Sentence case, relaxed leading (`leading-relaxed`), max `65ch` reading width for paragraphs, Medium (`500`) and SemiBold (`600`) for quiet hierarchy.
 - **Mono:** Avoid in marketing and student-facing landing copy. Do not use `//` tags, uppercase monospace kickers, or terminal-style URLs on public landing sections.
 
@@ -61,3 +61,9 @@ One warm neutral family locked across light and dark mode, with one singular cor
 - No pure black (`#000000`), purple/blue AI gradients, or neon outer glows.
 - No AI copywriting clichés ("Elevate", "Seamless", "Unleash", "Next-Gen").
 - No modifying the Hero section, *Built for Kalvium* pillar strip, Navbar, or Footer in this task.
+
+## 8. Auth Split-Screen (`/login` & `/register`)
+- **Full-Bleed 50/50 Split (`min-h-[100dvh]`):** Global navbar and footer are hidden on `/login` and `/register`; `/register` redirects cleanly to `/login` preserving `redirect` and `role` query params.
+- **Left Panel (Desktop):** Warm Espresso Charcoal (`#17140F`, never pure `#000000`) with a subtle `40px` cream grid overlay (`rgba(250, 246, 240, 0.05)`), soft coral ambient vignette, dark-variant `CampusHub` logo, clear student value headline, and 5 concise campus benefit rows with coral check icons.
+- **Right Panel:** Clean `#FFFFFF` (light) / `#211E18` (dark) dotted surface with a minimal `Back to home` + `ThemeToggle` top row, centered `CampusHubLogo`, welcoming title, optional portal context pill, **single `"Continue with Google"` CTA** (`#17140F` fill on light, `#FAF6F0` fill on dark, min `48px` height), Terms/Privacy links, and a compact mobile value summary below `< 1024px`.
+- **Single Auth Flow:** No email/password fields, no password-reset link, and no separate registration form on `/login` or `/register`.

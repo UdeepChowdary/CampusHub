@@ -7,13 +7,31 @@ import {
   CheckCircle2,
   XCircle,
   ArrowLeft,
-  Calendar,
-  Clock,
-  User,
-  Filter,
+  Image as ImageIcon,
 } from "lucide-react";
-import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
 import { useAuth } from "@/context/AuthContext";
+
+function HistoryThumbnail({ posterUrl, title }: { posterUrl?: string | null; title: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!posterUrl || failed) {
+    return (
+      <div className="w-14 h-14 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-center text-kalvium-muted shrink-0">
+        <ImageIcon className="w-5 h-5" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={posterUrl}
+      alt={title}
+      onError={() => setFailed(true)}
+      className="w-14 h-14 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
+    />
+  );
+}
 
 export default function ManagerAuditHistoryPage() {
   const { user } = useAuth();
@@ -43,18 +61,22 @@ export default function ManagerAuditHistoryPage() {
 
   if (!user || user.role !== "CAMPUS_MANAGER") {
     return (
-      <div className="max-w-md mx-auto px-4 py-24 text-center">
-        <div className="p-8 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-sm text-center">
-          <ShieldCheck className="w-10 h-10 text-kalvium-success mx-auto mb-3" />
-          <h2 className="text-xl font-display font-black text-kalvium-ink dark:text-kalvium-dark-ink mb-2">Access Restricted</h2>
-          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mb-6">
-            Access to the immutable audit trail is restricted to Campus Managers.
+      <div className="max-w-md mx-auto px-4 py-20 text-center">
+        <div className="p-8 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border">
+          <div className="w-12 h-12 rounded-2xl bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success flex items-center justify-center mx-auto mb-4">
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <h2 className="text-xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mb-2">
+            Staff access required
+          </h2>
+          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mb-6">
+            The verification history is only available to campus managers.
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold transition shadow-soft-xs"
+            className="inline-flex items-center justify-center min-h-[42px] px-6 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-sm font-semibold transition"
           >
-            Sign In with Manager Credentials
+            Sign in
           </Link>
         </div>
       </div>
@@ -67,131 +89,114 @@ export default function ManagerAuditHistoryPage() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
       <Link
         href="/dashboard/manager"
-        className="inline-flex items-center gap-2 text-xs font-semibold text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-coral mb-6 transition"
+        className="inline-flex items-center gap-2 text-sm font-medium text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-coral mb-6 transition"
       >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Verification Queue</span>
+        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+        <span>Back to manager portal</span>
       </Link>
 
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
-          <span className="text-xs font-sans uppercase tracking-widest text-kalvium-success font-bold bg-kalvium-bg dark:bg-kalvium-dark-surface px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-xs">
-            Immutable Audit Trail
-          </span>
-          <h1 className="text-3xl font-display font-black text-kalvium-ink dark:text-kalvium-dark-ink tracking-tight mt-1">
-            Campus Verification History
+          <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight leading-[1.06] text-kalvium-text dark:text-kalvium-dark-text">
+            Verification history
           </h1>
-          <p className="text-xs sm:text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
-            Complete record of manager verification actions, approval stamps, and decline rationales.
+          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
+            Past approvals, declines, and review notes logged by campus managers.
           </p>
         </div>
 
-        {/* Filter Buttons */}
-        <div className="flex items-center gap-1 bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border p-1 rounded-full text-xs shadow-soft-xs">
-          <button
-            onClick={() => setFilterAction("ALL")}
-            className={`px-3 py-1.5 rounded-full font-semibold transition ${
-              filterAction === "ALL" ? "bg-kalvium-coral text-white" : "text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-ink"
-            }`}
-          >
-            All ({history.length})
-          </button>
-          <button
-            onClick={() => setFilterAction("APPROVED")}
-            className={`px-3 py-1.5 rounded-full font-semibold transition ${
-              filterAction === "APPROVED"
-                ? "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-success border border-kalvium-border dark:border-kalvium-dark-border"
-                : "text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-ink"
-            }`}
-          >
-            Approved
-          </button>
-          <button
-            onClick={() => setFilterAction("DECLINED")}
-            className={`px-3 py-1.5 rounded-full font-semibold transition ${
-              filterAction === "DECLINED"
-                ? "bg-kalvium-coral-tint text-kalvium-coral border border-kalvium-coral/30"
-                : "text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-ink"
-            }`}
-          >
-            Declined
-          </button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="py-20 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">Loading audit history...</div>
-      ) : filteredHistory.length === 0 ? (
-        <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl shadow-soft-xs">
-          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">No records found matching filter.</p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredHistory.map((entry) => (
-            <div
-              key={entry.id}
-              className={`p-5 rounded-2xl border transition shadow-soft-xs ${
-                entry.action === "APPROVED"
-                  ? "bg-white dark:bg-kalvium-dark-surface border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-success/40"
-                  : "bg-white dark:bg-kalvium-dark-surface border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/40"
+        <div className="inline-flex items-center gap-1 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border p-1 rounded-full self-start sm:self-auto">
+          {(["ALL", "APPROVED", "DECLINED"] as const).map((status) => (
+            <button
+              key={status}
+              type="button"
+              onClick={() => setFilterAction(status)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                filterAction === status
+                  ? "bg-white dark:bg-kalvium-dark-surface text-kalvium-text dark:text-kalvium-dark-text shadow-xs"
+                  : "text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-text dark:hover:text-kalvium-dark-text"
               }`}
             >
+              {status === "ALL"
+                ? `All (${history.length})`
+                : status === "APPROVED"
+                ? "Approved"
+                : "Declined"}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {loading ? (
+        <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="p-5 flex items-center gap-4">
+              <div className="w-14 h-14 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse shrink-0" />
+              <div className="space-y-2 flex-1">
+                <div className="h-4 w-1/2 rounded bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+                <div className="h-3 w-1/3 rounded bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredHistory.length === 0 ? (
+        <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl">
+          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted">
+            No review records match this filter.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+          {filteredHistory.map((entry) => (
+            <div key={entry.id} className="p-5 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <img
-                    src={entry.event.posterUrl}
-                    alt={entry.event.title}
-                    className="w-16 h-16 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
-                  />
-                  <div>
-                    <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                <div className="flex items-start gap-4 min-w-0">
+                  <HistoryThumbnail posterUrl={entry.event?.posterUrl} title={entry.event?.title || "Event"} />
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {entry.action === "APPROVED" ? (
-                        <span className="text-[10px] font-sans uppercase tracking-wider font-semibold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-success border border-kalvium-border dark:border-kalvium-dark-border px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-kalvium-success" />
-                          Approved & Certified
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success px-2 py-0.5 rounded-md">
+                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                          <span>Approved</span>
                         </span>
                       ) : (
-                        <span className="text-[10px] font-sans uppercase tracking-wider font-semibold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-coral border border-kalvium-border dark:border-kalvium-dark-border px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                          <XCircle className="w-3 h-3 text-kalvium-coral" />
-                          Declined
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral px-2 py-0.5 rounded-md">
+                          <XCircle className="w-3 h-3" aria-hidden="true" />
+                          <span>Declined</span>
                         </span>
                       )}
-
-                      <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full">
-                        {entry.event.category}
+                      <span className="text-[11px] font-medium text-kalvium-muted dark:text-kalvium-dark-muted">
+                        {entry.event?.category}
                       </span>
                     </div>
-
-                    <h3 className="text-base font-bold text-kalvium-ink dark:text-kalvium-dark-ink mb-1">{entry.event.title}</h3>
+                    <h3 className="text-sm sm:text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
+                      {entry.event?.title}
+                    </h3>
                     <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                      Event Date: {entry.event.date} • Venue: {entry.event.venue}
+                      {entry.event?.date} · {entry.event?.venue}
                     </p>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted block">
+                <div className="sm:text-right shrink-0 text-xs">
+                  <p className="text-kalvium-muted dark:text-kalvium-dark-muted tabular-nums">
                     {new Date(entry.timestamp).toLocaleString()}
-                  </span>
-                  <span className="text-xs text-kalvium-ink dark:text-kalvium-dark-ink font-semibold mt-0.5 block">
-                    Manager: {entry.manager.name}
-                  </span>
+                  </p>
+                  <p className="font-medium text-kalvium-text dark:text-kalvium-dark-text mt-0.5">
+                    {entry.manager?.name}
+                  </p>
                 </div>
               </div>
 
-              {/* Action Notes */}
-              <div className="mt-4 pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border text-xs text-kalvium-ink/90 dark:text-kalvium-dark-ink/90 flex items-start gap-2">
-                <span className="font-bold text-kalvium-muted dark:text-kalvium-dark-muted shrink-0">
-                  {entry.action === "APPROVED" ? "Audit Log:" : "Decline Reason & Notes:"}
-                </span>
-                <span className="text-kalvium-ink/80 dark:text-kalvium-dark-ink/80">
+              {(entry.reason || entry.notes) && (
+                <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted pt-2 border-t border-kalvium-border/70 dark:border-kalvium-dark-border/70">
                   {entry.reason ? `${entry.reason} — ` : ""}
-                  {entry.notes || "No additional notes"}
-                </span>
-              </div>
+                  {entry.notes || ""}
+                </p>
+              )}
             </div>
           ))}
         </div>

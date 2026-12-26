@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   ShieldCheck,
   CheckCircle2,
@@ -10,9 +11,8 @@ import {
   Clock,
   MapPin,
   Calendar,
-  User,
   Sparkles,
-  PenTool,
+  Plus,
   ArrowRight,
   Edit3,
   RefreshCw,
@@ -25,58 +25,117 @@ import {
   Trophy,
   FileText,
   Image as ImageIcon,
-  Maximize2,
   X,
   Info,
+  History,
+  GraduationCap,
+  Building2,
+  PenTool,
 } from "lucide-react";
 import confetti from "canvas-confetti";
-import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
-import dynamic from "next/dynamic";
-const DeclineReasonModal = dynamic(() => import("@/components/DeclineReasonModal"), { ssr: false });
-const EventAttendeesModal = dynamic(() => import("@/components/EventAttendeesModal"), { ssr: false });
-const EditEventModal = dynamic(() => import("@/components/EditEventModal"), { ssr: false });
 import { useAuth } from "@/context/AuthContext";
 import { auth as firebaseClientAuth } from "@/lib/firebase/client";
 import { ConfidenceLevel } from "@/lib/poster-shared";
 import { getTimeGreeting } from "@/lib/time";
+
+const DeclineReasonModal = dynamic(() => import("@/components/DeclineReasonModal"), { ssr: false });
+const EventAttendeesModal = dynamic(() => import("@/components/EventAttendeesModal"), { ssr: false });
+const EditEventModal = dynamic(() => import("@/components/EditEventModal"), { ssr: false });
+
+type ManagerTab = "PENDING" | "MODIFICATIONS" | "APPROVED" | "DECLINED" | "ACHIEVEMENTS";
+
+function PosterThumb({
+  posterUrl,
+  title,
+  size = "md",
+  muted = false,
+}: {
+  posterUrl?: string | null;
+  title: string;
+  size?: "sm" | "md";
+  muted?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const dims = size === "sm" ? "w-14 h-14" : "w-16 h-16";
+
+  if (!posterUrl || failed) {
+    return (
+      <div
+        className={`${dims} rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-center text-kalvium-muted shrink-0`}
+      >
+        <ImageIcon className="w-5 h-5" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={posterUrl}
+      alt={title}
+      onError={() => setFailed(true)}
+      className={`${dims} rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border ${
+        muted ? "opacity-70" : ""
+      }`}
+    />
+  );
+}
+
+function ListSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="p-5 flex items-center gap-4">
+          <div className="w-16 h-16 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse shrink-0" />
+          <div className="space-y-2.5 flex-1">
+            <div className="h-3.5 w-24 rounded bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+            <div className="h-4 w-1/2 rounded bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+            <div className="h-3 w-1/3 rounded bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+async function getAuthHeaders(withJson = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = withJson ? { "Content-Type": "application/json" } : {};
+  try {
+    const idToken = await firebaseClientAuth.currentUser?.getIdToken();
+    if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+  } catch {
+    // Continue with session cookie
+  }
+  return headers;
+}
 
 export default function CampusManagerVerificationQueue() {
   const { user, loading: authLoading } = useAuth();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  // Selected event for deep verification review
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editableFields, setEditableFields] = useState<any>({});
 
-  // Attendee Roster Modal state
-  const [attendeesEvent, setAttendeesEvent] = useState<{ id: string; title: string; date?: string; venue?: string } | null>(null);
-
-  // Edit Event Modal state (Campus Manager direct edits)
+  const [attendeesEvent, setAttendeesEvent] = useState<{
+    id: string;
+    title: string;
+    date?: string;
+    venue?: string;
+  } | null>(null);
   const [editModalEvent, setEditModalEvent] = useState<any | null>(null);
 
-  // Modification request review state
   const [modReviewingId, setModReviewingId] = useState<string | null>(null);
   const [modReviewNotes, setModReviewNotes] = useState<Record<string, string>>({});
-
-  // Deletion confirm state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Tab state: single unified workspace
-  const [activeTab, setActiveTab] = useState<"PENDING" | "MODIFICATIONS" | "APPROVED" | "DECLINED" | "ACHIEVEMENTS">("PENDING");
+  const [activeTab, setActiveTab] = useState<ManagerTab>("PENDING");
   const [history, setHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  // Student Achievements state (Manager Oversight)
   const [achievements, setAchievements] = useState<any[]>([]);
-  const [achievementStats, setAchievementStats] = useState<{
-    totalSubmissions: number;
-    totalAwards: number;
-    totalTeams: number;
-    uniqueStudents: number;
-    uniqueEvents: number;
-  }>({
+  const [achievementStats, setAchievementStats] = useState({
     totalSubmissions: 0,
     totalAwards: 0,
     totalTeams: 0,
@@ -88,61 +147,30 @@ export default function CampusManagerVerificationQueue() {
   const [achievementFilter, setAchievementFilter] = useState<"ALL" | "AWARDS" | "TEAMS" | "PARTICIPATION">("ALL");
   const [previewMedia, setPreviewMedia] = useState<{ url: string; title: string; isPdf: boolean } | null>(null);
 
-  const renderCertificateBadge = (type?: string, hasWon?: boolean, awardTitle?: string) => {
-    if (hasWon) {
-      return (
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1">
-          <Trophy size={12} className="text-amber-600 dark:text-amber-400" />
-          {awardTitle || "Prize Winner"}
-        </span>
-      );
-    }
-    const label =
-      type === "WINNER"
-        ? "Winner"
-        : type === "RUNNER_UP"
-        ? "Runner Up"
-        : type === "SPECIAL_MENTION"
-        ? "Special Mention"
-        : type === "MERIT"
-        ? "Merit Certificate"
-        : "Participation";
-    return (
-      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-kalvium-coral/10 text-kalvium-coral border border-kalvium-coral/20 flex items-center gap-1">
-        <Award size={12} />
-        {label}
-      </span>
-    );
-  };
-
-  // Decline modal state
   const [declineModalOpen, setDeclineModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  const showNotice = (type: "success" | "error", text: string) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 5000);
+  };
 
   const handleManagerDeleteEvent = async (eventId: string) => {
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
-      } catch {}
-      const res = await fetch(`/api/organizer/events/${eventId}`, {
-        method: "DELETE",
-        headers,
-      });
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/organizer/events/${eventId}`, { method: "DELETE", headers });
       if (res.ok) {
-        setSuccessToast("Event permanently deleted by Manager.");
-        setTimeout(() => setSuccessToast(null), 4000);
+        showNotice("success", "Event permanently deleted.");
         fetchHistory();
         fetchPendingQueue();
         if (selectedEvent?.id === eventId) setSelectedEvent(null);
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to delete event.");
+        showNotice("error", err.error || "Could not delete this event.");
       }
     } catch {
-      alert("Network error deleting event.");
+      showNotice("error", "Network error while deleting the event.");
     } finally {
       setConfirmDeleteId(null);
     }
@@ -150,34 +178,23 @@ export default function CampusManagerVerificationQueue() {
 
   const handleDismissDeletionRequest = async (eventId: string) => {
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
-      } catch {}
-      const res = await fetch(`/api/organizer/events/${eventId}/request-delete`, {
-        method: "DELETE",
-        headers,
-      });
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/organizer/events/${eventId}/request-delete`, { method: "DELETE", headers });
       if (res.ok) {
-        setSuccessToast("Deletion request dismissed. Event kept active.");
-        setTimeout(() => setSuccessToast(null), 4000);
+        showNotice("success", "Removal request dismissed. Event remains live.");
         fetchPendingQueue();
+      } else {
+        showNotice("error", "Could not dismiss the removal request.");
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      showNotice("error", "Network error while dismissing the request.");
     }
   };
 
   const handleReviewModification = async (eventId: string, action: "APPROVE" | "REJECT") => {
     setModReviewingId(eventId);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
-      } catch {}
-
+      const headers = await getAuthHeaders(true);
       const res = await fetch("/api/manager/modifications", {
         method: "POST",
         headers,
@@ -191,25 +208,23 @@ export default function CampusManagerVerificationQueue() {
       if (res.ok) {
         if (action === "APPROVE") {
           confetti({
-            particleCount: 70,
-            spread: 60,
+            particleCount: 65,
+            spread: 58,
             origin: { y: 0.6 },
             colors: ["#D44A32", "#B8823C", "#387050"],
           });
-          setSuccessToast("✓ Modification request approved! Updated details are now published to students.");
+          showNotice("success", "Updates approved and published to students.");
         } else {
-          setSuccessToast("Modification request declined. Current live event details remain unchanged.");
+          showNotice("success", "Edit request declined. Live details are unchanged.");
         }
-        setTimeout(() => setSuccessToast(null), 5000);
         fetchPendingQueue();
         fetchHistory();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to process modification review.");
+        showNotice("error", err.error || "Could not process this edit request.");
       }
-    } catch (e) {
-      console.error(e);
-      alert("Network error processing modification review.");
+    } catch {
+      showNotice("error", "Network error while reviewing the edit request.");
     } finally {
       setModReviewingId(null);
     }
@@ -219,15 +234,7 @@ export default function CampusManagerVerificationQueue() {
     if (!user) return;
     setLoading(true);
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) {
-          headers["Authorization"] = `Bearer ${idToken}`;
-        }
-      } catch {
-        // Continue with session cookie
-      }
+      const headers = await getAuthHeaders();
       const res = await fetch("/api/manager/pending", { headers, cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
@@ -247,15 +254,7 @@ export default function CampusManagerVerificationQueue() {
     if (!user) return;
     setHistoryLoading(true);
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) {
-          headers["Authorization"] = `Bearer ${idToken}`;
-        }
-      } catch {
-        // Continue with session cookie
-      }
+      const headers = await getAuthHeaders();
       const res = await fetch("/api/manager/history", { headers, cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
@@ -272,11 +271,7 @@ export default function CampusManagerVerificationQueue() {
     if (!user) return;
     setAchievementsLoading(true);
     try {
-      const headers: Record<string, string> = {};
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
-      } catch {}
+      const headers = await getAuthHeaders();
       const res = await fetch("/api/manager/achievements", { headers, cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
@@ -314,20 +309,11 @@ export default function CampusManagerVerificationQueue() {
     setIsEditing(false);
   };
 
-  // Campus Manager Approves Event
   const handleApprove = async () => {
     if (!selectedEvent) return;
     setActionLoading(true);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) {
-          headers["Authorization"] = `Bearer ${idToken}`;
-        }
-      } catch {
-        // Continue with session cookie
-      }
+      const headers = await getAuthHeaders(true);
       const res = await fetch("/api/manager/verify", {
         method: "POST",
         headers,
@@ -339,42 +325,31 @@ export default function CampusManagerVerificationQueue() {
       });
 
       if (res.ok) {
-        // Trigger celebratory confetti for verification stamp!
         confetti({
-          particleCount: 80,
-          spread: 70,
+          particleCount: 75,
+          spread: 65,
           origin: { y: 0.6 },
           colors: ["#D44A32", "#B8823C", "#387050"],
         });
-
-        setSuccessToast(`✓ "${selectedEvent.title}" stamped with CAMPUS VERIFIED badge and published!`);
-        setTimeout(() => setSuccessToast(null), 5000);
-
+        showNotice("success", `"${selectedEvent.title}" is now verified and published.`);
         setSelectedEvent(null);
         fetchPendingQueue();
         fetchHistory();
+      } else {
+        showNotice("error", "Could not approve this event.");
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      showNotice("error", "Network error while approving this event.");
     } finally {
       setActionLoading(false);
     }
   };
 
-  // Campus Manager Declines Event
   const handleConfirmDecline = async (reason: string, customNotes: string) => {
     if (!selectedEvent) return;
     setActionLoading(true);
     try {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      try {
-        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
-        if (idToken) {
-          headers["Authorization"] = `Bearer ${idToken}`;
-        }
-      } catch {
-        // Continue with session cookie
-      }
+      const headers = await getAuthHeaders(true);
       const res = await fetch("/api/manager/verify", {
         method: "POST",
         headers,
@@ -387,14 +362,15 @@ export default function CampusManagerVerificationQueue() {
       });
 
       if (res.ok) {
-        setSuccessToast(`Event declined. Feedback logged for organizer.`);
-        setTimeout(() => setSuccessToast(null), 4000);
+        showNotice("success", "Event declined and feedback saved for the organizer.");
         setSelectedEvent(null);
         fetchPendingQueue();
         fetchHistory();
+      } else {
+        showNotice("error", "Could not decline this event.");
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      showNotice("error", "Network error while declining this event.");
     } finally {
       setActionLoading(false);
     }
@@ -402,29 +378,31 @@ export default function CampusManagerVerificationQueue() {
 
   if (authLoading) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-kalvium-coral border-t-transparent animate-spin" />
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div className="h-8 w-64 rounded-lg bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt animate-pulse" />
+        <ListSkeleton count={3} />
       </div>
     );
   }
 
   if (!user || user.role?.toUpperCase() !== "CAMPUS_MANAGER") {
     return (
-      <div className="max-w-md mx-auto px-4 py-24 text-center">
-        <div className="p-8 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-sm text-center">
-          <div className="w-12 h-12 rounded-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-success flex items-center justify-center mx-auto mb-3">
-            <ShieldCheck className="w-6 h-6" />
+      <div className="max-w-md mx-auto px-4 py-20 text-center">
+        <div className="p-8 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border">
+          <div className="w-12 h-12 rounded-2xl bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success flex items-center justify-center mx-auto mb-4">
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           </div>
-          <h2 className="text-xl font-display font-black text-kalvium-ink dark:text-kalvium-dark-ink mb-2">Campus Manager Portal</h2>
-          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mb-6">
-            Only campus leadership and verified managers have authority to approve or decline submissions.
-            Please log in with a Manager account to access this portal.
+          <h2 className="text-xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mb-2">
+            Campus manager portal
+          </h2>
+          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mb-6 leading-relaxed">
+            Sign in with a campus manager account to review and publish events.
           </p>
           <Link
             href="/login"
-            className="inline-flex items-center px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold transition shadow-soft-xs"
+            className="inline-flex items-center justify-center min-h-[42px] px-6 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-sm font-semibold transition"
           >
-            Sign In with Manager Credentials
+            Sign in
           </Link>
         </div>
       </div>
@@ -435,35 +413,27 @@ export default function CampusManagerVerificationQueue() {
   const pendingEvents = data?.pendingEvents || [];
   const modRequests = data?.modificationRequests || [];
   const modCount = modRequests.length || stats.modificationRequests || 0;
+  const approvedHistory = history.filter((h) => h.action === "APPROVED");
+  const declinedHistory = history.filter((h) => h.action === "DECLINED");
 
   const filteredAchievements = achievements.filter((item) => {
     if (achievementSearch.trim()) {
       const q = achievementSearch.toLowerCase();
-      const matchStudent =
+      const hit =
         (item.userName || "").toLowerCase().includes(q) ||
-        (item.userEmail || "").toLowerCase().includes(q);
-      const matchEvent = (item.eventTitle || "").toLowerCase().includes(q);
-      const matchAward = (item.awardTitle || "").toLowerCase().includes(q);
-      const matchTeam = (item.teamName || "").toLowerCase().includes(q);
-      const matchNotes = (item.notes || "").toLowerCase().includes(q);
-      if (!matchStudent && !matchEvent && !matchAward && !matchTeam && !matchNotes) {
-        return false;
-      }
+        (item.userEmail || "").toLowerCase().includes(q) ||
+        (item.eventTitle || "").toLowerCase().includes(q) ||
+        (item.awardTitle || "").toLowerCase().includes(q) ||
+        (item.teamName || "").toLowerCase().includes(q) ||
+        (item.notes || "").toLowerCase().includes(q);
+      if (!hit) return false;
     }
-
-    if (achievementFilter === "AWARDS") {
-      return Boolean(item.hasWonPrize);
-    }
-    if (achievementFilter === "TEAMS") {
-      return Boolean(item.isTeamEvent);
-    }
-    if (achievementFilter === "PARTICIPATION") {
-      return item.certificateType === "PARTICIPATION" || !item.hasWonPrize;
-    }
+    if (achievementFilter === "AWARDS") return Boolean(item.hasWonPrize);
+    if (achievementFilter === "TEAMS") return Boolean(item.isTeamEvent);
+    if (achievementFilter === "PARTICIPATION") return item.certificateType === "PARTICIPATION" || !item.hasWonPrize;
     return true;
   });
 
-  // Parse AI Analysis data if available
   let confidenceMap: Record<string, ConfidenceLevel> = {
     title: "HIGH",
     date: "HIGH",
@@ -472,7 +442,6 @@ export default function CampusManagerVerificationQueue() {
     venue: "HIGH",
     organizerName: "LOW",
   };
-
   if (selectedEvent?.analyses && selectedEvent.analyses[0]?.confidenceData) {
     try {
       confidenceMap = {
@@ -484,162 +453,149 @@ export default function CampusManagerVerificationQueue() {
     }
   }
 
+  const tabs: Array<{ key: ManagerTab; label: string; count?: number; attention?: boolean }> = [
+    { key: "PENDING", label: "Pending", count: stats.pending },
+    { key: "MODIFICATIONS", label: "Edit requests", count: modCount, attention: modCount > 0 },
+    { key: "APPROVED", label: "Approved", count: stats.approved },
+    { key: "DECLINED", label: "Declined", count: stats.declined },
+    { key: "ACHIEVEMENTS", label: "Achievements", count: achievementStats.totalSubmissions },
+  ];
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
         <div>
-          <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <span className="text-xs font-sans uppercase tracking-widest text-kalvium-coral dark:text-kalvium-coral font-bold bg-kalvium-bg dark:bg-kalvium-dark-surface px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-xs inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-kalvium-success" />
-              <span>Manager's Portal</span>
-            </span>
-            <CampusVerifiedBadge size="sm" />
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight mt-1.5">
-            {getTimeGreeting()}, {user?.name || "Campus Manager"}
+          <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight leading-[1.06] text-kalvium-text dark:text-kalvium-dark-text">
+            {getTimeGreeting()}, {user.name?.split(" ")[0] || "Manager"}
           </h1>
-          <p className="text-xs sm:text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1 max-w-xl">
-            Authenticate event legitimacy, manage modification requests for approved events, certify campus submissions, and directly update event details.
+          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
+            Review event submissions, approve updates, and verify campus listings.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <Link
+            href="/dashboard/manager/history"
+            className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:border-kalvium-coral text-kalvium-text dark:text-kalvium-dark-text text-sm font-medium transition"
+          >
+            <History className="w-4 h-4" aria-hidden="true" />
+            <span>History</span>
+          </Link>
           <Link
             href="/events/create?mode=manual"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:border-kalvium-coral text-kalvium-text dark:text-kalvium-dark-text text-xs font-bold shadow-soft-xs transition shrink-0 active:scale-95"
+            className="inline-flex items-center gap-1.5 min-h-[42px] px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-sm font-semibold transition active:scale-[0.98]"
           >
-            <PenTool className="w-3.5 h-3.5 text-kalvium-coral" />
-            <span>+ Manual Entry</span>
-          </Link>
-          <Link
-            href="/events/create?mode=ai"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold shadow-sm transition shrink-0 active:scale-95"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>+ AI Poster Studio</span>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            <span>Add event</span>
           </Link>
           <button
-            onClick={fetchPendingQueue}
-            className="p-2.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-text dark:hover:text-kalvium-dark-text hover:border-kalvium-coral text-xs font-bold shadow-sm transition shrink-0 active:scale-95"
-            title="Refresh Queue"
+            type="button"
+            onClick={() => {
+              fetchPendingQueue();
+              fetchHistory();
+              fetchAchievements();
+            }}
+            aria-label="Refresh queue"
+            title="Refresh"
+            className="inline-flex items-center justify-center min-h-[42px] min-w-[42px] p-2.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface text-kalvium-muted hover:text-kalvium-text hover:border-kalvium-coral transition"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-kalvium-coral" : ""}`} aria-hidden="true" />
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Success Notification */}
-      {successToast && (
-        <div className="mb-6 p-4 rounded-2xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text text-xs font-semibold flex items-center justify-between shadow-soft-sm animate-slide-down">
-          <span>{successToast}</span>
-          <button onClick={() => setSuccessToast(null)} className="text-kalvium-success hover:opacity-75 active:scale-90 transition-transform">
-            ✕
+      {/* Inline Status Notice */}
+      {notice && (
+        <div
+          role={notice.type === "error" ? "alert" : "status"}
+          className={`mb-6 px-4 py-3.5 rounded-2xl border text-sm font-medium flex items-center justify-between gap-3 ${
+            notice.type === "error"
+              ? "bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint border-kalvium-coral/30 text-kalvium-coral"
+              : "bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint border-kalvium-success-border dark:border-kalvium-dark-border text-kalvium-success"
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss notice"
+            className="p-1 rounded-full hover:opacity-75 transition"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Organizer Modification Requests Notification Banner (Quick Action) */}
+      {/* Quick Banner for Pending Edit Requests */}
       {modCount > 0 && activeTab !== "MODIFICATIONS" && (
-        <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4 animate-slide-down">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-            <div className="text-xs">
-              <p className="font-bold text-amber-900 dark:text-amber-300">
-                {modCount} Event Modification Request{modCount > 1 ? "s" : ""} Pending Review
-              </p>
-              <p className="text-amber-800/80 dark:text-amber-400/80">
-                Organizers have requested corrections for approved events. Students are seeing current live details until you approve.
-              </p>
-            </div>
+        <div className="mb-6 p-4 rounded-2xl bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint border border-kalvium-warning-border dark:border-kalvium-dark-border border-l-4 border-l-kalvium-warning flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-kalvium-warning shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-xs sm:text-sm text-kalvium-text dark:text-kalvium-dark-text">
+              <strong>{modCount}</strong> edit {modCount === 1 ? "request is" : "requests are"} waiting for review before live event details update.
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setActiveTab("MODIFICATIONS")}
-            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition active:scale-95 shrink-0 flex items-center gap-1.5"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-kalvium-warning hover:underline whitespace-nowrap self-start sm:self-auto"
           >
-            <span>Review Requests ({modCount})</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>Review now</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {/* Organizer Deletion Requests Section */}
+      {/* Removal Requests Band */}
       {data?.deletionRequests && data.deletionRequests.length > 0 && (
-        <div className="mb-8 p-5 sm:p-6 rounded-3xl bg-amber-500/10 border border-amber-500/30 shadow-soft-sm space-y-4 animate-fade-in">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-400">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-amber-900 dark:text-amber-300">
-                  Organizer Deletion Requests ({data.deletionRequests.length})
-                </h2>
-                <p className="text-xs text-amber-800/80 dark:text-amber-400/80">
-                  Organizers have requested to cancel or remove the following approved events. Review their reasons and decide whether to permanently delete or dismiss.
-                </p>
-              </div>
-            </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-full">
-              Action Required
+        <div className="mb-8 p-5 rounded-2xl bg-kalvium-warning-tint/60 dark:bg-kalvium-dark-warning-tint border border-kalvium-warning-border dark:border-kalvium-dark-border space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text inline-flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-kalvium-warning" aria-hidden="true" />
+              <span>Removal requests ({data.deletionRequests.length})</span>
+            </h2>
+            <span className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+              Decide whether to remove or keep these live events.
             </span>
           </div>
 
-          <div className="space-y-3">
+          <div className="divide-y divide-kalvium-warning-border/60 dark:divide-kalvium-dark-border rounded-xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border overflow-hidden">
             {data.deletionRequests.map((reqEvent: any) => (
               <div
                 key={reqEvent.id}
-                className="p-4 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-amber-500/30 shadow-soft-xs flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-coral">
-                      {reqEvent.category}
-                    </span>
-                    <span className="text-[10px] text-kalvium-muted dark:text-kalvium-dark-muted">
-                      {reqEvent.date} • {reqEvent.venue}
-                    </span>
-                  </div>
+                <div className="min-w-0 flex-1 space-y-1">
                   <Link href={`/events/${reqEvent.id}`} target="_blank">
-                    <h3 className="text-sm font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral transition-colors truncate">
+                    <h3 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral truncate">
                       {reqEvent.title}
                     </h3>
                   </Link>
-                  <div className="mt-2 p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs space-y-0.5">
-                    <p className="text-kalvium-text dark:text-kalvium-dark-text font-medium">
-                      <span className="text-amber-700 dark:text-amber-400 font-bold">Reason:</span> {reqEvent.deletionReason || "No reason specified"}
-                    </p>
-                    {reqEvent.deletionNotes && (
-                      <p className="text-kalvium-muted dark:text-kalvium-dark-muted text-[11px]">
-                        <span className="font-semibold">Notes:</span> {reqEvent.deletionNotes}
-                      </p>
-                    )}
-                    {reqEvent.deletionRequestedBy && (
-                      <p className="text-[10px] text-kalvium-muted dark:text-kalvium-dark-muted pt-0.5">
-                        Requested by: {reqEvent.deletionRequestedBy.name || reqEvent.deletionRequestedBy.email}
-                      </p>
-                    )}
-                  </div>
+                  <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                    {reqEvent.category} · {reqEvent.date} · {reqEvent.venue}
+                  </p>
+                  <p className="text-xs text-kalvium-text dark:text-kalvium-dark-text">
+                    Reason: {reqEvent.deletionReason || "Not provided"}
+                    {reqEvent.deletionNotes ? ` — ${reqEvent.deletionNotes}` : ""}
+                  </p>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0 self-start md:self-center">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleDismissDeletionRequest(reqEvent.id)}
-                    className="px-3.5 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border hover:bg-kalvium-surface-alt text-xs font-semibold text-kalvium-muted hover:text-kalvium-text transition active:scale-95"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-muted hover:text-kalvium-text transition"
                   >
-                    Dismiss Request
+                    Keep event
                   </button>
                   <button
                     type="button"
                     onClick={() => handleManagerDeleteEvent(reqEvent.id)}
-                    className="px-4 py-2 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold shadow-sm transition active:scale-95 flex items-center gap-1.5"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-semibold transition"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Approve & Delete</span>
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Remove</span>
                   </button>
                 </div>
               </div>
@@ -648,1455 +604,958 @@ export default function CampusManagerVerificationQueue() {
         </div>
       )}
 
-      {/* Status Metrics Strip acting as Interactive Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-8">
-        {/* TAB 1: PENDING */}
-        <button
-          type="button"
-          onClick={() => setActiveTab("PENDING")}
-          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
-            activeTab === "PENDING"
-              ? "bg-white dark:bg-kalvium-dark-surface border-kalvium-warning dark:border-kalvium-warning shadow-soft-sm"
-              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-warning/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
-              Pending Verification
-            </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-kalvium-warning animate-pulse" />
-          </div>
-          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
-            {stats.pending.toString().padStart(2, "0")}
-          </p>
-          <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">In manager review queue</p>
-        </button>
+      {/* Clean Underline Tabs */}
+      <nav
+        aria-label="Manager portal sections"
+        className="flex items-center gap-6 border-b border-kalvium-border dark:border-kalvium-dark-border mb-8 overflow-x-auto no-scrollbar"
+      >
+        {tabs.map((t) => {
+          const isActive = activeTab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setActiveTab(t.key);
+                if (t.key === "APPROVED" || t.key === "DECLINED") fetchHistory();
+                if (t.key === "ACHIEVEMENTS") fetchAchievements();
+              }}
+              aria-current={isActive ? "page" : undefined}
+              className={`relative pb-3.5 text-sm whitespace-nowrap transition-colors flex items-center gap-2 shrink-0 ${
+                isActive
+                  ? "font-semibold text-kalvium-text dark:text-kalvium-dark-text"
+                  : "font-medium text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-text dark:hover:text-kalvium-dark-text"
+              }`}
+            >
+              <span>{t.label}</span>
+              {typeof t.count === "number" && t.count > 0 && (
+                <span
+                  className={`tabular-nums text-[11px] font-semibold px-1.5 py-0.5 rounded-md ${
+                    t.attention
+                      ? "bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint text-kalvium-warning"
+                      : isActive
+                      ? "bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral"
+                      : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-muted"
+                  }`}
+                >
+                  {t.count}
+                </span>
+              )}
+              {isActive && (
+                <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-kalvium-coral" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
-        {/* TAB 2: MODIFICATIONS */}
-        <button
-          type="button"
-          onClick={() => setActiveTab("MODIFICATIONS")}
-          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
-            activeTab === "MODIFICATIONS"
-              ? "bg-white dark:bg-kalvium-dark-surface border-amber-500 dark:border-amber-500 shadow-soft-sm ring-1 ring-amber-500/25"
-              : modCount > 0
-              ? "bg-amber-500/10 border-amber-500/40 hover:border-amber-500"
-              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-amber-500/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
-              Modification Requests
-            </span>
-            {modCount > 0 ? (
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-kalvium-muted" />
-            )}
-          </div>
-          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
-            {modCount.toString().padStart(2, "0")}
-          </p>
-          <p className={`text-[11px] mt-0.5 ${modCount > 0 ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-kalvium-muted dark:text-kalvium-dark-muted"}`}>
-            {modCount > 0 ? "Corrections awaiting review" : "No pending requests"}
-          </p>
-        </button>
-
-        {/* TAB 3: APPROVED */}
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("APPROVED");
-            fetchHistory();
-          }}
-          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
-            activeTab === "APPROVED"
-              ? "bg-white dark:bg-kalvium-dark-surface border-kalvium-success dark:border-kalvium-success shadow-soft-sm"
-              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-success/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
-              Campus Certified
-            </span>
-            <CheckCircle2 className="w-4 h-4 text-kalvium-success" />
-          </div>
-          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
-            {stats.approved.toString().padStart(2, "0")}
-          </p>
-          <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">Approved & live on calendar</p>
-        </button>
-
-        {/* TAB 4: DECLINED */}
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("DECLINED");
-            fetchHistory();
-          }}
-          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
-            activeTab === "DECLINED"
-              ? "bg-white dark:bg-kalvium-dark-surface border-kalvium-coral dark:border-kalvium-coral shadow-soft-sm"
-              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
-              Declined Submissions
-            </span>
-            <XCircle className="w-4 h-4 text-kalvium-coral" />
-          </div>
-          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
-            {stats.declined.toString().padStart(2, "0")}
-          </p>
-          <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">Declined with feedback log</p>
-        </button>
-
-        {/* TAB 5: ACHIEVEMENTS */}
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab("ACHIEVEMENTS");
-            fetchAchievements();
-          }}
-          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
-            activeTab === "ACHIEVEMENTS"
-              ? "bg-white dark:bg-kalvium-dark-surface border-amber-500 dark:border-amber-500 shadow-soft-sm ring-1 ring-amber-500/25"
-              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-amber-500/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
-              Student Achievements
-            </span>
-            <Trophy className="w-4 h-4 text-amber-500" />
-          </div>
-          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
-            {achievementStats.totalSubmissions.toString().padStart(2, "0")}
-          </p>
-          <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
-            {achievementStats.totalAwards} Podiums & Trophies
-          </p>
-        </button>
-      </div>
-
-      {/* Main Verification Studio & Views */}
-      {activeTab === "PENDING" ? (
+      {/* ---------------------------------------------------------------- */}
+      {/* TAB 1: PENDING QUEUE + SIDE-BY-SIDE REVIEW STUDIO                */}
+      {/* ---------------------------------------------------------------- */}
+      {activeTab === "PENDING" && (
         loading ? (
-          <div className="py-24 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">
-            Loading verification queue...
-          </div>
+          <ListSkeleton count={3} />
         ) : pendingEvents.length === 0 ? (
           <div className="space-y-8 animate-fade-in">
-            <div className="py-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl p-8 max-w-xl mx-auto shadow-soft-sm">
-              <div className="w-12 h-12 rounded-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-success flex items-center justify-center mx-auto mb-3">
-                <CheckCircle2 className="w-6 h-6" />
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl max-w-lg mx-auto">
+              <div className="w-11 h-11 rounded-2xl bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success flex items-center justify-center mx-auto mb-3">
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="text-lg font-display font-bold text-kalvium-text dark:text-kalvium-dark-text mb-1">
-                Verification Queue is Clear
-              </h3>
-              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mb-5 max-w-md mx-auto">
-                All submitted campus event posters have been certified. New submissions from student organizers will appear here immediately.
+              <h2 className="text-base font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                Queue is clear
+              </h2>
+              <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1.5 mb-5 max-w-sm mx-auto leading-relaxed">
+                All submitted events have been reviewed. New submissions will appear here right away.
               </p>
               <div className="flex items-center justify-center gap-3 flex-wrap">
                 <Link
                   href="/events"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold transition shadow-soft-xs"
+                  className="inline-flex items-center min-h-[42px] px-5 py-2 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-sm font-semibold transition"
                 >
-                  View Public Events
+                  View public feed
                 </Link>
                 {modCount > 0 && (
                   <button
+                    type="button"
                     onClick={() => setActiveTab("MODIFICATIONS")}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition shadow-soft-xs"
+                    className="inline-flex items-center min-h-[42px] px-5 py-2 rounded-full border border-kalvium-warning text-kalvium-warning text-sm font-semibold transition"
                   >
-                    <span>Review Modifications ({modCount}) →</span>
+                    Review edits ({modCount})
                   </button>
                 )}
-                <button
-                  onClick={() => {
-                    setActiveTab("APPROVED");
-                    fetchHistory();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text text-xs font-bold hover:border-kalvium-coral transition shadow-soft-xs"
-                >
-                  <span>View Certified Events ({stats.approved}) →</span>
-                </button>
               </div>
             </div>
 
-            {/* Recently Certified Events preview section so the page is rich and informative */}
-            {history.filter((h) => h.action === "APPROVED").length > 0 && (
-              <div className="pt-2">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-sm font-sans uppercase tracking-wider font-bold text-kalvium-text dark:text-kalvium-dark-text">
-                      Recently Certified Events ({history.filter((h) => h.action === "APPROVED").length})
-                    </h2>
-                    <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                      Approved events currently published on the public campus calendar.
-                    </p>
-                  </div>
+            {approvedHistory.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-sans font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+                    Recently approved
+                  </h2>
                   <button
+                    type="button"
                     onClick={() => {
                       setActiveTab("APPROVED");
                       fetchHistory();
                     }}
-                    className="text-xs font-bold text-kalvium-coral hover:underline flex items-center gap-1"
+                    className="text-xs font-semibold text-kalvium-coral hover:underline"
                   >
-                    <span>View All Certified</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    View all ({approvedHistory.length})
                   </button>
                 </div>
 
-                <div className="space-y-3">
-                  {history
-                    .filter((h) => h.action === "APPROVED")
-                    .slice(0, 3)
-                    .map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-success/40 shadow-soft-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-200"
-                      >
-                        <div className="flex items-start gap-4 min-w-0">
-                          <img
-                            src={entry.event?.posterUrl || "/images/placeholder.svg"}
-                            alt={entry.event?.title || "Event"}
-                            className="w-14 h-14 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
-                          />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              <span className="text-[10px] font-sans uppercase tracking-wider font-bold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-success border border-kalvium-border dark:border-kalvium-dark-border px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3" />
-                                Approved & Certified
-                              </span>
-                              {(entry.event?.submitterRole === "STUDENT" || entry.event?.organizer?.role === "STUDENT") && (
-                                <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 px-2 py-0.5 rounded-full">
-                                  🎓 Student
-                                </span>
-                              )}
-                              <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full">
-                                {entry.event?.category}
-                              </span>
-                            </div>
-                            <h4 className="text-sm font-bold text-kalvium-text dark:text-kalvium-dark-text truncate">{entry.event?.title}</h4>
-                            <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                              {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="sm:text-right shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
-                          <span className="text-xs text-kalvium-text dark:text-kalvium-dark-text font-semibold">
-                            Verified by {entry.manager?.name || "Manager"}
-                          </span>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {entry.event && (
-                              <button
-                                type="button"
-                                onClick={() => setEditModalEvent(entry.event)}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface transition shadow-soft-xs active:scale-95"
-                                title="Directly edit event details as Campus Manager"
-                              >
-                                <Edit3 className="w-3 h-3 text-kalvium-coral" />
-                                <span>Direct Edit</span>
-                              </button>
-                            )}
-                            {entry.event?.id && (
-                              <button
-                                type="button"
-                                onClick={() => setAttendeesEvent({
-                                  id: entry.event.id,
-                                  title: entry.event.title,
-                                  date: entry.event.date,
-                                  venue: entry.event.venue,
-                                })}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-kalvium-coral hover:text-white px-2.5 py-1 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint hover:bg-kalvium-coral transition shadow-soft-xs"
-                              >
-                                <Users className="w-3 h-3" />
-                                <span>Attendees ({entry.event?.enrolledCount || 0})</span>
-                              </button>
-                            )}
-                            {entry.event?.id && (
-                              <Link
-                                href={`/events/${entry.event.id}`}
-                                className="inline-flex items-center gap-1 text-xs font-bold text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-coral transition"
-                              >
-                                <span>View Live</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </Link>
-                            )}
-                            {entry.event?.id && (
-                              confirmDeleteId === entry.event.id ? (
-                                <div className="flex items-center gap-1.5 animate-fade-in">
-                                  <span className="text-[11px] text-kalvium-coral font-medium">Delete?</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleManagerDeleteEvent(entry.event.id)}
-                                    className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-kalvium-coral text-white hover:bg-kalvium-coral/90 transition shadow-sm"
-                                  >
-                                    Yes
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                    className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-kalvium-surface-alt text-kalvium-muted border border-kalvium-border transition"
-                                  >
-                                    No
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(entry.event.id)}
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-kalvium-muted hover:text-kalvium-coral p-1.5 rounded-full hover:bg-kalvium-coral/10 border border-transparent hover:border-kalvium-border transition"
-                                  title="Permanently Delete Event (Past/Unneeded)"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+                  {approvedHistory.slice(0, 4).map((entry) => (
+                    <HistoryEventRow
+                      key={entry.id}
+                      entry={entry}
+                      confirmDeleteId={confirmDeleteId}
+                      onSetConfirmDelete={setConfirmDeleteId}
+                      onDelete={handleManagerDeleteEvent}
+                      onEdit={setEditModalEvent}
+                      onViewAttendees={setAttendeesEvent}
+                    />
+                  ))}
                 </div>
               </div>
             )}
           </div>
         ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Left Column: Queue List (Select an event to inspect) */}
-          <div className="lg:col-span-4 space-y-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-sans uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted font-bold">
-                Queue ({pendingEvents.length} Pending)
-              </span>
-              <span className="text-[11px] font-semibold text-kalvium-coral">Click to Inspect</span>
-            </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Queue List */}
+            <aside className="lg:col-span-4 space-y-2.5">
+              <p className="text-xs font-medium text-kalvium-muted dark:text-kalvium-dark-muted px-1">
+                {pendingEvents.length} awaiting review
+              </p>
 
-            <div className="space-y-3 max-h-[750px] overflow-y-auto pr-1">
-              {pendingEvents.map((event: any, idx: number) => {
-                const isSelected = selectedEvent?.id === event.id;
-                return (
-                  <div
-                    key={event.id}
-                    onClick={() => selectEventForReview(event)}
-                    className={`p-4 rounded-2xl border cursor-pointer transition-all duration-200 ease-out-expo animate-slide-up stagger-${(idx % 4) + 1} ${
-                      isSelected
-                        ? "bg-white dark:bg-kalvium-dark-surface border-kalvium-border dark:border-kalvium-dark-border shadow-soft-md scale-[1.01]"
-                        : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/40 hover:bg-white dark:hover:bg-kalvium-dark-surface hover:-translate-y-0.5 shadow-soft-xs"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <img
-                        src={event.posterUrl}
-                        alt={event.title}
-                        className="w-14 h-14 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                          <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-coral">
-                            {event.category}
-                          </span>
-                          {(event.submitterRole === "STUDENT" || event.organizer?.role === "STUDENT") ? (
-                            <span className="text-[9px] font-sans font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/60 px-2 py-0.5 rounded-full">
-                              🎓 Student Request
-                            </span>
-                          ) : (
-                            <span className="text-[9px] font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border px-1.5 py-0.5 rounded-full">
-                              🏛 Club
-                            </span>
-                          )}
-                        </div>
-                        <h4 className="text-xs font-bold text-kalvium-ink dark:text-kalvium-dark-ink truncate mb-1">
-                          {event.title}
-                        </h4>
-                        <div className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted space-y-0.5">
-                          <p>
-                            {event.endDate && event.endDate !== event.date
-                              ? `${event.date} to ${event.endDate}`
-                              : event.date}{" "}
-                            • {event.startTime}
-                          </p>
-                          <p className="truncate text-kalvium-ink/80 dark:text-kalvium-dark-ink/80 font-medium">
-                            By {event.organizerName || event.organizer?.name}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right Column: Signature Side-By-Side Verification Studio */}
-          <div className="lg:col-span-8">
-            {selectedEvent ? (
-              <div className="bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl p-6 space-y-6 shadow-soft-md">
-                {/* Studio Header & Certification Disclaimer */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-kalvium-border dark:border-kalvium-dark-border">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <span className="text-[11px] font-sans uppercase tracking-wider text-kalvium-warning font-bold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border">
-                        Pending Manager Certification
-                      </span>
-                      {(selectedEvent.submitterRole === "STUDENT" || selectedEvent.organizer?.role === "STUDENT") ? (
-                        <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/60 px-2.5 py-0.5 rounded-full">
-                          🎓 Student Event Proposal
-                        </span>
-                      ) : (
-                        <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border">
-                          🏛 Club Organizer Submission
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="text-xl font-display font-black text-kalvium-ink dark:text-kalvium-dark-ink mt-1">
-                      {selectedEvent.title}
-                    </h2>
-                    <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                      Submitted by <span className="text-kalvium-ink dark:text-kalvium-dark-ink font-semibold">{selectedEvent.organizerName || selectedEvent.organizer?.name}</span> ({selectedEvent.organizer?.email})
-                      {(selectedEvent.submitterRole === "STUDENT" || selectedEvent.organizer?.role === "STUDENT") && (
-                        <span className="ml-2 text-amber-600 dark:text-amber-400 font-semibold">• Student Account</span>
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
+              <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden max-h-[760px] overflow-y-auto">
+                {pendingEvents.map((event: any) => {
+                  const isSelected = selectedEvent?.id === event.id;
+                  const isStudent =
+                    event.submitterRole === "STUDENT" || event.organizer?.role === "STUDENT";
+                  return (
                     <button
-                      onClick={() => setIsEditing(!isEditing)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition ${
-                        isEditing
-                          ? "bg-kalvium-coral text-white shadow-soft-xs"
-                          : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-ink dark:text-kalvium-dark-ink hover:border-kalvium-coral"
+                      key={event.id}
+                      type="button"
+                      onClick={() => selectEventForReview(event)}
+                      className={`w-full text-left p-4 flex items-start gap-3 transition-colors ${
+                        isSelected
+                          ? "bg-kalvium-coral-tint/60 dark:bg-kalvium-dark-coral-tint"
+                          : "hover:bg-kalvium-surface-alt/50 dark:hover:bg-kalvium-dark-surface-alt/40"
                       }`}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>{isEditing ? "Editing Mode Active" : "Edit Before Approving"}</span>
+                      <PosterThumb posterUrl={event.posterUrl} title={event.title} size="sm" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[11px] font-semibold text-kalvium-coral">
+                            {event.category}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">
+                            {isStudent ? (
+                              <>
+                                <GraduationCap className="w-3 h-3" aria-hidden="true" />
+                                <span>Student</span>
+                              </>
+                            ) : (
+                              <>
+                                <Building2 className="w-3 h-3" aria-hidden="true" />
+                                <span>Club</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
+                          {event.title}
+                        </h3>
+                        <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted truncate">
+                          {event.endDate && event.endDate !== event.date
+                            ? `${event.date} – ${event.endDate}`
+                            : event.date}{" "}
+                          · {event.startTime}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+
+            {/* Side-By-Side Verification Studio */}
+            <section className="lg:col-span-8">
+              {selectedEvent ? (
+                <div className="bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl p-6 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-kalvium-border dark:border-kalvium-dark-border">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint text-kalvium-warning px-2 py-0.5 rounded-md">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>Pending review</span>
+                        </span>
+                        <span className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">
+                          {selectedEvent.submitterRole === "STUDENT" ||
+                          selectedEvent.organizer?.role === "STUDENT"
+                            ? "Student proposal"
+                            : "Club submission"}
+                        </span>
+                      </div>
+                      <h2 className="text-xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                        {selectedEvent.title}
+                      </h2>
+                      <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                        Submitted by{" "}
+                        <span className="font-medium text-kalvium-text dark:text-kalvium-dark-text">
+                          {selectedEvent.organizerName || selectedEvent.organizer?.name}
+                        </span>
+                        {selectedEvent.organizer?.email ? ` (${selectedEvent.organizer.email})` : ""}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(!isEditing)}
+                      className={`inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold transition shrink-0 ${
+                        isEditing
+                          ? "bg-kalvium-coral text-white"
+                          : "border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text hover:border-kalvium-coral"
+                      }`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{isEditing ? "Editing details" : "Edit before approving"}</span>
                     </button>
                   </div>
-                </div>
 
-                {/* Mandated Human Authority Disclaimer */}
-                <div className="p-3.5 rounded-2xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border flex items-start gap-2.5 text-xs text-kalvium-ink/80 dark:text-kalvium-dark-ink/80">
-                  <Info className="w-4 h-4 text-kalvium-coral shrink-0 mt-0.5" />
-                  <span>
-                    <strong className="text-kalvium-ink dark:text-kalvium-dark-ink font-semibold">Campus Trust Authority:</strong> AI only extracts optical content and does not certify event truthfulness. As Campus Manager, you are the verifying authority who certifies this event's legitimacy.
-                  </span>
-                </div>
-
-                {/* Side-By-Side: ORIGINAL POSTER vs AI EXTRACTED INFORMATION */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                  {/* Left Column: ORIGINAL POSTER (High Prominence) */}
-                  <div className="md:col-span-6 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-sans font-bold uppercase tracking-wider text-kalvium-ink dark:text-kalvium-dark-ink flex items-center gap-1.5">
-                        <Eye className="w-3.5 h-3.5 text-kalvium-coral" />
-                        Original Poster Truth
-                      </span>
-                      <a
-                        href={selectedEvent.originalPosterUrl || selectedEvent.posterUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-semibold text-kalvium-coral hover:underline flex items-center gap-1"
-                      >
-                        Full Res <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-
-                    <div className="rounded-2xl overflow-hidden bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-sm group relative">
-                      <img
-                        src={selectedEvent.originalPosterUrl || selectedEvent.posterUrl}
-                        alt="Original Poster"
-                        className="w-full h-auto object-cover max-h-[480px] transition-transform duration-500 ease-out-expo group-hover:scale-[1.02] will-change-transform"
-                      />
-                    </div>
+                  <div className="p-3.5 rounded-xl bg-kalvium-surface-alt/70 dark:bg-kalvium-dark-surface-alt/60 flex items-start gap-2.5 text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                    <Info className="w-4 h-4 text-kalvium-coral shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Double-check the date, time, venue, and organizer against the original poster before publishing.
+                    </span>
                   </div>
 
-                  {/* Right Column: AI EXTRACTED DETAILS & FIELD CONFIDENCES */}
-                  <div className="md:col-span-6 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-sans font-bold uppercase tracking-wider text-kalvium-ink dark:text-kalvium-dark-ink flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-kalvium-coral" />
-                        AI Understanding & Confidence
-                      </span>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted">
-                        Field-Level Scrutiny
-                      </span>
-                    </div>
-
-                    {/* Field 1: Title */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">Title</span>
-                        {renderConfidenceBadge(confidenceMap.title)}
-                      </div>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editableFields.title}
-                          onChange={(e) =>
-                            setEditableFields({ ...editableFields, title: e.target.value })
-                          }
-                          className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
-                        />
-                      ) : (
-                        <p className="p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs font-bold text-kalvium-ink dark:text-kalvium-dark-ink">
-                          {selectedEvent.title}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Field 2: Date */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">
-                          {selectedEvent.isMultiDay || (selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date) ? "Date (Multi-Day Span)" : "Date"}
+                  {/* Poster vs Extracted Fields */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                    <div className="md:col-span-6 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text inline-flex items-center gap-1.5">
+                          <Eye className="w-3.5 h-3.5 text-kalvium-coral" aria-hidden="true" />
+                          <span>Original poster</span>
                         </span>
-                        {renderConfidenceBadge(confidenceMap.date)}
+                        <a
+                          href={selectedEvent.originalPosterUrl || selectedEvent.posterUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-medium text-kalvium-coral hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>Full size</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
                       </div>
-                      {isEditing ? (
-                        <div className="space-y-2">
-                          <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-kalvium-ink dark:text-kalvium-dark-ink">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(editableFields.isMultiDay)}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setEditableFields({
-                                  ...editableFields,
-                                  isMultiDay: checked,
-                                  endDate: checked ? (editableFields.endDate || editableFields.date) : editableFields.date,
-                                });
-                              }}
-                              className="rounded border-kalvium-border text-kalvium-coral focus:ring-kalvium-coral h-3.5 w-3.5"
-                            />
-                            <span>Multi-Day Event</span>
-                          </label>
+                      <div className="rounded-2xl overflow-hidden bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={selectedEvent.originalPosterUrl || selectedEvent.posterUrl}
+                          alt="Original event poster"
+                          className="w-full h-auto object-cover max-h-[460px]"
+                        />
+                      </div>
+                    </div>
 
-                          {editableFields.isMultiDay ? (
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-kalvium-muted block mb-0.5">Start Date</label>
+                    <div className="md:col-span-6 space-y-3.5">
+                      <span className="text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-kalvium-coral" aria-hidden="true" />
+                        <span>Extracted details</span>
+                      </span>
+
+                      <FieldBlock label="Title" confidence={confidenceMap.title}>
+                        {isEditing ? (
+                          <input
+                            type="text"
+                            value={editableFields.title}
+                            onChange={(e) => setEditableFields({ ...editableFields, title: e.target.value })}
+                            className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-sm text-kalvium-text dark:text-kalvium-dark-text focus:outline-none"
+                          />
+                        ) : (
+                          <p className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+                            {selectedEvent.title}
+                          </p>
+                        )}
+                      </FieldBlock>
+
+                      <FieldBlock
+                        label={
+                          selectedEvent.isMultiDay || (selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date)
+                            ? "Dates (multi-day)"
+                            : "Date"
+                        }
+                        confidence={confidenceMap.date}
+                      >
+                        {isEditing ? (
+                          <div className="space-y-2">
+                            <label className="flex items-center gap-2 text-xs font-medium text-kalvium-text dark:text-kalvium-dark-text cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(editableFields.isMultiDay)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setEditableFields({
+                                    ...editableFields,
+                                    isMultiDay: checked,
+                                    endDate: checked ? editableFields.endDate || editableFields.date : editableFields.date,
+                                  });
+                                }}
+                                className="rounded border-kalvium-border text-kalvium-coral focus:ring-kalvium-coral h-3.5 w-3.5"
+                              />
+                              <span>Multi-day event</span>
+                            </label>
+                            {editableFields.isMultiDay ? (
+                              <div className="grid grid-cols-2 gap-2">
                                 <input
                                   type="date"
                                   value={editableFields.date}
-                                  onChange={(e) =>
-                                    setEditableFields({ ...editableFields, date: e.target.value })
-                                  }
-                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
+                                  onChange={(e) => setEditableFields({ ...editableFields, date: e.target.value })}
+                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-text dark:text-kalvium-dark-text focus:outline-none"
                                 />
-                              </div>
-                              <div>
-                                <label className="text-[10px] uppercase font-bold text-kalvium-muted block mb-0.5">End Date</label>
                                 <input
                                   type="date"
                                   min={editableFields.date}
                                   value={editableFields.endDate || editableFields.date}
-                                  onChange={(e) =>
-                                    setEditableFields({ ...editableFields, endDate: e.target.value })
-                                  }
-                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
+                                  onChange={(e) => setEditableFields({ ...editableFields, endDate: e.target.value })}
+                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-text dark:text-kalvium-dark-text focus:outline-none"
                                 />
                               </div>
-                            </div>
-                          ) : (
-                            <input
-                              type="date"
-                              value={editableFields.date}
-                              onChange={(e) =>
-                                setEditableFields({ ...editableFields, date: e.target.value, endDate: e.target.value })
-                              }
-                              className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
-                            />
-                          )}
-                        </div>
-                      ) : (
-                        <div className="p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-ink dark:text-kalvium-dark-ink flex items-center justify-between">
-                          <span>
+                            ) : (
+                              <input
+                                type="date"
+                                value={editableFields.date}
+                                onChange={(e) =>
+                                  setEditableFields({
+                                    ...editableFields,
+                                    date: e.target.value,
+                                    endDate: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-text dark:text-kalvium-dark-text focus:outline-none"
+                              />
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-kalvium-text dark:text-kalvium-dark-text">
                             {selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date
                               ? `${selectedEvent.date} to ${selectedEvent.endDate}`
                               : selectedEvent.date}
-                          </span>
-                          {(selectedEvent.isMultiDay || (selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date)) && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
-                              Multi-Day
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                          </p>
+                        )}
+                      </FieldBlock>
 
-                    {/* Field 3: Time (Often MEDIUM/LOW confidence -> visually highlighted) */}
-                    <div
-                      className={`p-3 rounded-2xl border transition ${
-                        confidenceMap.startTime === "LOW" || confidenceMap.endTime === "LOW"
-                          ? "bg-amber-500/[0.08] dark:bg-amber-500/[0.08] border-amber-500/40 dark:border-amber-500/40 ring-1 ring-amber-500/20"
-                          : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border-kalvium-border dark:border-kalvium-dark-border"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span>Scheduled Time Window</span>
-                        </span>
-                        {renderConfidenceBadge(confidenceMap.startTime || "MEDIUM")}
-                      </div>
+                      <FieldBlock
+                        label="Time window"
+                        confidence={confidenceMap.startTime || "MEDIUM"}
+                        highlight={confidenceMap.startTime === "LOW" || confidenceMap.endTime === "LOW"}
+                        hint={
+                          confidenceMap.startTime !== "HIGH" || confidenceMap.endTime !== "HIGH"
+                            ? "Confirm exact start and end time on the poster."
+                            : undefined
+                        }
+                      >
+                        {isEditing ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={editableFields.startTime}
+                              onChange={(e) => setEditableFields({ ...editableFields, startTime: e.target.value })}
+                              placeholder="10:00 AM"
+                              className="bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-text dark:text-kalvium-dark-text"
+                            />
+                            <input
+                              type="text"
+                              value={editableFields.endTime}
+                              onChange={(e) => setEditableFields({ ...editableFields, endTime: e.target.value })}
+                              placeholder="01:00 PM"
+                              className="bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-text dark:text-kalvium-dark-text"
+                            />
+                          </div>
+                        ) : (
+                          <p className="text-sm font-medium text-kalvium-text dark:text-kalvium-dark-text">
+                            {selectedEvent.startTime} – {selectedEvent.endTime}
+                          </p>
+                        )}
+                      </FieldBlock>
 
-                      {isEditing ? (
-                        <div className="grid grid-cols-2 gap-2 mt-1">
+                      <FieldBlock label="Venue" confidence={confidenceMap.venue}>
+                        {isEditing ? (
                           <input
                             type="text"
-                            value={editableFields.startTime}
-                            onChange={(e) =>
-                              setEditableFields({ ...editableFields, startTime: e.target.value })
-                            }
-                            className="bg-white dark:bg-kalvium-dark-surface border border-kalvium-coral/50 rounded-lg px-2 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink"
-                            placeholder="Start: 10:00 AM"
+                            value={editableFields.venue}
+                            onChange={(e) => setEditableFields({ ...editableFields, venue: e.target.value })}
+                            className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-text dark:text-kalvium-dark-text"
                           />
+                        ) : (
+                          <p className="text-sm text-kalvium-text dark:text-kalvium-dark-text">
+                            {selectedEvent.venue}
+                          </p>
+                        )}
+                      </FieldBlock>
+
+                      <FieldBlock
+                        label="Organizer / host"
+                        confidence={confidenceMap.organizerName || "LOW"}
+                        highlight={confidenceMap.organizerName === "LOW"}
+                        hint={
+                          confidenceMap.organizerName === "LOW"
+                            ? "Verify that this host is an approved club or department."
+                            : undefined
+                        }
+                      >
+                        {isEditing ? (
                           <input
                             type="text"
-                            value={editableFields.endTime}
+                            value={editableFields.organizerName}
                             onChange={(e) =>
-                              setEditableFields({ ...editableFields, endTime: e.target.value })
+                              setEditableFields({ ...editableFields, organizerName: e.target.value })
                             }
-                            className="bg-white dark:bg-kalvium-dark-surface border border-kalvium-coral/50 rounded-lg px-2 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink"
-                            placeholder="End: 01:00 PM"
+                            className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-text dark:text-kalvium-dark-text"
                           />
-                        </div>
-                      ) : (
-                        <p className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink">
-                          {selectedEvent.startTime} – {selectedEvent.endTime}
-                        </p>
-                      )}
-
-                      {(confidenceMap.startTime !== "HIGH" || confidenceMap.endTime !== "HIGH") && (
-                        <span className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold block mt-1.5">
-                          ⚠ Check poster for exact duration & end-time clarification
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Field 4: Venue */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">Venue</span>
-                        {renderConfidenceBadge(confidenceMap.venue)}
-                      </div>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editableFields.venue}
-                          onChange={(e) =>
-                            setEditableFields({ ...editableFields, venue: e.target.value })
-                          }
-                          className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-ink dark:text-kalvium-dark-ink"
-                        />
-                      ) : (
-                        <p className="p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-ink dark:text-kalvium-dark-ink">
-                          {selectedEvent.venue}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Field 5: Organizer (Uncertain -> Low Confidence Warning) */}
-                    <div
-                      className={`p-3 rounded-2xl border transition ${
-                        confidenceMap.organizerName === "LOW"
-                          ? "bg-amber-500/[0.08] dark:bg-amber-500/[0.08] border-amber-500/40 dark:border-amber-500/40 ring-1 ring-amber-500/20"
-                          : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border-kalvium-border dark:border-kalvium-dark-border"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">Organizer / Host</span>
-                        {renderConfidenceBadge(confidenceMap.organizerName || "LOW")}
-                      </div>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editableFields.organizerName}
-                          onChange={(e) =>
-                            setEditableFields({ ...editableFields, organizerName: e.target.value })
-                          }
-                          className="w-full bg-white dark:bg-kalvium-dark-surface border border-kalvium-coral/50 rounded-lg px-2 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink mt-1"
-                        />
-                      ) : (
-                        <p className="text-xs text-kalvium-ink dark:text-kalvium-dark-ink font-medium">
-                          {selectedEvent.organizerName || selectedEvent.organizer?.name}
-                        </p>
-                      )}
-                      {confidenceMap.organizerName === "LOW" && (
-                        <span className="text-[11px] text-amber-700 dark:text-amber-300 font-semibold block mt-1.5">
-                          ⚠ Needs manual verification: Confirm organizer is registered student union society
-                        </span>
-                      )}
+                        ) : (
+                          <p className="text-sm text-kalvium-text dark:text-kalvium-dark-text">
+                            {selectedEvent.organizerName || selectedEvent.organizer?.name}
+                          </p>
+                        )}
+                      </FieldBlock>
                     </div>
                   </div>
-                </div>
 
-                {/* Description & Summary Section */}
-                <div className="p-4 rounded-2xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border space-y-2">
-                  <span className="text-xs font-sans uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted font-bold block">
-                    Generated Description (Anti-Hallucination Checked)
-                  </span>
-                  {isEditing ? (
-                    <textarea
-                      rows={3}
-                      value={editableFields.description}
-                      onChange={(e) =>
-                        setEditableFields({ ...editableFields, description: e.target.value })
-                      }
-                      className="w-full bg-white dark:bg-kalvium-dark-surface border border-kalvium-coral/50 rounded-xl p-3 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
-                    />
-                  ) : (
-                    <p className="text-xs text-kalvium-ink/90 dark:text-kalvium-dark-ink/90 leading-relaxed">
-                      {selectedEvent.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Verification Decision Actions */}
-                <div className="pt-4 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                    Action will be permanently recorded in Campus Verification Audit Log.
-                  </div>
-
-                  <div className="flex items-center gap-3 w-full sm:w-auto">
-                    {/* DIRECT DELETE BUTTON */}
-                    {confirmDeleteId === selectedEvent.id ? (
-                      <div className="flex items-center gap-1.5 animate-fade-in">
-                        <span className="text-[11px] text-kalvium-coral font-medium">Delete?</span>
-                        <button
-                          type="button"
-                          onClick={() => handleManagerDeleteEvent(selectedEvent.id)}
-                          className="px-3 py-2 rounded-full text-xs font-bold bg-kalvium-coral text-white hover:bg-kalvium-coral/90 transition shadow-sm"
-                        >
-                          Yes, Delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-3 py-2 rounded-full text-xs font-bold bg-kalvium-surface-alt text-kalvium-muted border border-kalvium-border transition"
-                        >
-                          No
-                        </button>
-                      </div>
+                  {/* Description */}
+                  <div className="p-4 rounded-2xl bg-kalvium-surface-alt/60 dark:bg-kalvium-dark-surface-alt/50 space-y-1.5">
+                    <span className="text-xs font-semibold text-kalvium-muted dark:text-kalvium-dark-muted">
+                      Description
+                    </span>
+                    {isEditing ? (
+                      <textarea
+                        rows={3}
+                        value={editableFields.description}
+                        onChange={(e) => setEditableFields({ ...editableFields, description: e.target.value })}
+                        className="w-full bg-white dark:bg-kalvium-dark-surface border border-kalvium-coral/50 rounded-xl p-3 text-sm text-kalvium-text dark:text-kalvium-dark-text focus:outline-none"
+                      />
                     ) : (
+                      <p className="text-sm text-kalvium-text dark:text-kalvium-dark-text leading-relaxed">
+                        {selectedEvent.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="pt-4 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                    <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                      Decisions are logged in verification history.
+                    </p>
+
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {confirmDeleteId === selectedEvent.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleManagerDeleteEvent(selectedEvent.id)}
+                            className="min-h-[40px] px-3.5 rounded-full text-xs font-semibold bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition"
+                          >
+                            Confirm delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[40px] px-3.5 rounded-full text-xs font-medium text-kalvium-muted border border-kalvium-border dark:border-kalvium-dark-border"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(selectedEvent.id)}
+                          disabled={actionLoading}
+                          aria-label="Delete submission"
+                          title="Delete submission"
+                          className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center p-2.5 rounded-full text-kalvium-muted hover:text-kalvium-coral border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/40 transition"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteId(selectedEvent.id)}
+                        onClick={() => setDeclineModalOpen(true)}
                         disabled={actionLoading}
-                        className="p-2.5 rounded-full text-kalvium-muted hover:text-kalvium-coral hover:bg-kalvium-coral/10 border border-kalvium-border dark:border-kalvium-dark-border transition"
-                        title="Delete this event immediately (e.g. useless/spam)"
+                        className="min-h-[42px] px-5 py-2 rounded-full text-sm font-semibold text-kalvium-coral bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint hover:bg-kalvium-coral hover:text-white transition"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        Decline
                       </button>
-                    )}
 
-                    {/* DECLINE BUTTON */}
-                    <button
-                      onClick={() => setDeclineModalOpen(true)}
-                      disabled={actionLoading}
-                      className="flex-1 sm:flex-initial px-5 py-2.5 rounded-full text-xs font-bold text-kalvium-coral bg-kalvium-coral-tint hover:bg-kalvium-coral/20 border border-kalvium-coral/30 transition-all duration-200 active:scale-95"
-                    >
-                      Decline Event...
-                    </button>
-
-                    {/* APPROVE BUTTON */}
-                    <button
-                      onClick={handleApprove}
-                      disabled={actionLoading}
-                      className="flex-1 sm:flex-initial px-6 py-2.5 rounded-full text-xs font-bold text-white bg-kalvium-success hover:opacity-90 shadow-soft-sm transition-all duration-200 active:scale-95 flex items-center justify-center gap-2"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-white" />
-                      <span>{isEditing ? "Save Edits & Approve" : "Approve Event (Stamp Verified)"}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleApprove}
+                        disabled={actionLoading}
+                        className="min-h-[42px] px-6 py-2 rounded-full text-sm font-semibold text-white bg-kalvium-success hover:opacity-90 transition inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                        <span>{isEditing ? "Save & approve" : "Approve & publish"}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl shadow-soft-xs">
-                <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                  Select a pending event from the queue on the left to begin verification.
-                </p>
-              </div>
-            )}
+              ) : (
+                <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl">
+                  <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted">
+                    Select a submission on the left to review it.
+                  </p>
+                </div>
+              )}
+            </section>
           </div>
-        </div>
-      )) : activeTab === "MODIFICATIONS" ? (
-        /* TAB 2: ORGANIZER MODIFICATION REQUESTS REVIEW QUEUE */
+        )
+      )}
+
+      {/* ---------------------------------------------------------------- */}
+      {/* TAB 2: EDIT / MODIFICATION REQUESTS                              */}
+      {/* ---------------------------------------------------------------- */}
+      {activeTab === "MODIFICATIONS" && (
         <div className="space-y-6 animate-fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                  Organizer Modification Requests
-                </span>
-              </div>
-              <h2 className="text-xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight">
-                Review Event Detail Corrections ({modCount})
+              <h2 className="font-sans text-lg font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                Event edit requests
               </h2>
-              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                Organizers have requested corrections for already approved events. Review the proposed diffs and verify before updating the public calendar.
+              <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
+                Compare proposed changes against live details before publishing updates.
               </p>
             </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={fetchPendingQueue}
-                disabled={loading}
-                className="px-3.5 py-1.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:bg-kalvium-surface-alt text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5 shadow-soft-xs"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-kalvium-coral" : ""}`} />
-                <span>Refresh Queue</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={fetchPendingQueue}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-1.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:border-kalvium-coral text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text transition self-start sm:self-auto"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-kalvium-coral" : ""}`} aria-hidden="true" />
+              <span>Refresh</span>
+            </button>
           </div>
 
           {loading ? (
-            <div className="py-20 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">
-              Loading modification requests...
-            </div>
+            <ListSkeleton count={2} />
           ) : modRequests.length === 0 ? (
-            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl max-w-xl mx-auto shadow-soft-xs">
-              <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-3">
-                <CheckCircle2 className="w-6 h-6" />
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl max-w-lg mx-auto">
+              <div className="w-11 h-11 rounded-2xl bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success flex items-center justify-center mx-auto mb-3">
+                <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
               </div>
-              <h3 className="text-base font-bold text-kalvium-ink dark:text-kalvium-dark-ink mb-1">
-                No Pending Modification Requests
+              <h3 className="text-base font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                No pending edit requests
               </h3>
-              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted max-w-md mx-auto mb-4">
-                All approved campus events have verified details. When an organizer requests an update to an event date, time, venue, or details, it will appear here for side-by-side review.
+              <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1.5">
+                Requested updates to live events will show up here for review.
               </p>
-              <button
-                onClick={() => {
-                  setActiveTab("APPROVED");
-                  fetchHistory();
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt text-xs font-bold text-kalvium-text hover:border-kalvium-coral transition"
-              >
-                <span>Browse Approved Events →</span>
-              </button>
             </div>
           ) : (
             <div className="space-y-5">
               {modRequests.map((reqEvent: any) => {
                 const isReviewing = modReviewingId === reqEvent.id;
                 return (
-                  <div
+                  <article
                     key={reqEvent.id}
-                    className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-amber-500/30 shadow-soft-sm hover:shadow-soft-md transition-all space-y-4"
+                    className="p-6 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border space-y-5"
                   >
-                    {/* Top Row: Event summary & badge */}
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                       <div className="flex items-start gap-4 min-w-0">
-                        <img
-                          src={reqEvent.posterUrl || "/images/placeholder.svg"}
-                          alt={reqEvent.title}
-                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-coral bg-kalvium-coral/10 border border-kalvium-coral/20 px-2.5 py-0.5 rounded-full">
-                              {reqEvent.category}
-                            </span>
-                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                              Modification Pending Manager Approval
+                        <PosterThumb posterUrl={reqEvent.posterUrl} title={reqEvent.title} />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-semibold text-kalvium-coral">{reqEvent.category}</span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint text-kalvium-warning px-2 py-0.5 rounded-md">
+                              <Clock className="w-3 h-3" aria-hidden="true" />
+                              <span>Edit pending</span>
                             </span>
                           </div>
-
                           <Link href={`/events/${reqEvent.id}`} target="_blank">
-                            <h3 className="text-base sm:text-lg font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral transition-colors">
+                            <h3 className="text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral">
                               {reqEvent.title}
                             </h3>
                           </Link>
-
-                          <div className="flex items-center gap-3 text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-1 flex-wrap">
-                            <span className="flex items-center gap-1">
-                              <Calendar className="w-3.5 h-3.5 text-kalvium-coral" />
-                              Current Live Date: {reqEvent.endDate && reqEvent.endDate !== reqEvent.date ? `${reqEvent.date} to ${reqEvent.endDate}` : reqEvent.date}
-                            </span>
-                            <span>•</span>
-                            <span className="flex items-center gap-1">
-                              <MapPin className="w-3.5 h-3.5 text-kalvium-coral" />
-                              Current Venue: {reqEvent.venue}
-                            </span>
-                          </div>
-
-                          <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
-                            Requested by:{" "}
-                            <span className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">
-                              {reqEvent.modificationRequestedBy?.name || reqEvent.organizerName || "Organizer"}
-                            </span>
-                            {reqEvent.modificationRequestedBy?.email ? ` (${reqEvent.modificationRequestedBy.email})` : ""}
-                            {reqEvent.modificationRequestedAt && (
-                              <span> • {new Date(reqEvent.modificationRequestedAt).toLocaleString()}</span>
-                            )}
+                          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                            {reqEvent.endDate && reqEvent.endDate !== reqEvent.date
+                              ? `${reqEvent.date} to ${reqEvent.endDate}`
+                              : reqEvent.date}{" "}
+                            · {reqEvent.venue}
+                          </p>
+                          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                            Requested by {reqEvent.modificationRequestedBy?.name || reqEvent.organizerName || "Organizer"}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 self-start sm:self-center shrink-0 flex-wrap">
-                        <Link
-                          href={`/events/${reqEvent.id}`}
-                          target="_blank"
-                          className="px-3.5 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/50 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5"
-                        >
-                          <span>View Live</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </Link>
-
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => setEditModalEvent(reqEvent)}
-                          className="px-3.5 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral bg-white dark:bg-kalvium-dark-surface text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5 shadow-soft-xs"
-                          title="Directly edit any field as Campus Manager"
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text hover:border-kalvium-coral transition"
                         >
-                          <Edit3 className="w-3.5 h-3.5 text-kalvium-coral" />
-                          <span>Direct Edit</span>
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Direct edit</span>
                         </button>
                       </div>
                     </div>
 
-                    {/* Organizer's Reason Banner */}
-                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs">
-                      <span className="font-bold text-amber-900 dark:text-amber-300">
-                        Reason for modification:
-                      </span>{" "}
-                      <span className="text-amber-950 dark:text-amber-100 italic">
-                        "{reqEvent.modificationReason || "Details correction requested"}"
+                    <p className="text-sm text-kalvium-text dark:text-kalvium-dark-text bg-kalvium-surface-alt/60 dark:bg-kalvium-dark-surface-alt/50 px-4 py-3 rounded-xl">
+                      <span className="font-semibold text-kalvium-muted dark:text-kalvium-dark-muted mr-1.5">
+                        Reason:
                       </span>
-                    </div>
+                      {reqEvent.modificationReason || "Details update requested."}
+                    </p>
 
-                    {/* Proposed Changes Diff Table */}
-                    <div className="space-y-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted">
-                        Proposed Field Updates (Comparison)
-                      </h4>
-                      {reqEvent.proposedChanges?.posterUrl && reqEvent.proposedChanges.posterUrl !== reqEvent.posterUrl && (
-                        <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 space-y-2.5 mb-3">
-                          <span className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                            <span>Poster Image Replacement Proposed</span>
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="space-y-1">
-                              <span className="text-[10px] font-bold text-kalvium-muted uppercase tracking-wider block">
-                                Current Live Poster
-                              </span>
-                              <div className="rounded-xl overflow-hidden border border-kalvium-border dark:border-kalvium-dark-border bg-black/5 dark:bg-white/5 h-44">
-                                <img
-                                  src={reqEvent.posterUrl || "/images/placeholder.svg"}
-                                  alt="Current Live Poster"
-                                  className="w-full h-full object-contain"
-                                />
-                              </div>
-                            </div>
-                            <div className="space-y-1">
-                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
-                                Proposed Replacement Poster
-                              </span>
-                              <div className="rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-black/5 dark:bg-white/5 h-44 shadow-soft-xs">
-                                <img
-                                  src={reqEvent.proposedChanges.posterUrl}
-                                  alt="Proposed Replacement Poster"
-                                  className="w-full h-full object-contain"
-                                />
-                              </div>
-                            </div>
+                    {reqEvent.proposedChanges?.posterUrl && reqEvent.proposedChanges.posterUrl !== reqEvent.posterUrl && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-kalvium-muted">Current poster</span>
+                          <div className="rounded-xl overflow-hidden border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt h-44">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={reqEvent.posterUrl} alt="Current poster" className="w-full h-full object-contain" />
                           </div>
                         </div>
-                      )}
-                      {reqEvent.changesSummary && reqEvent.changesSummary.length > 0 ? (
-                        <div className="overflow-x-auto rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt/60 dark:bg-kalvium-dark-surface-alt/40 p-3">
-                          <table className="w-full text-left text-xs">
-                            <thead>
-                              <tr className="text-[10px] uppercase font-bold text-kalvium-muted border-b border-kalvium-border dark:border-kalvium-dark-border">
-                                <th className="pb-2 pl-2">Field</th>
-                                <th className="pb-2">Original (Live to Students)</th>
-                                <th className="pb-2">Proposed Update</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-kalvium-border/40 dark:divide-kalvium-dark-border/40">
-                              {reqEvent.changesSummary.map((diff: any, i: number) => (
-                                <tr key={i} className="hover:bg-black/5 dark:hover:bg-white/5">
-                                  <td className="py-2.5 pl-2 font-bold text-kalvium-text dark:text-kalvium-dark-text">
-                                    {diff.label || diff.field}
-                                  </td>
-                                  <td className="py-2.5 text-rose-600 dark:text-rose-400 font-mono text-[11px] line-through">
-                                    {String(diff.oldValue ?? "—")}
-                                  </td>
-                                  <td className="py-2.5 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] font-bold">
-                                    {String(diff.newValue ?? "—")}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                        <div className="space-y-1.5">
+                          <span className="text-xs font-medium text-kalvium-success">Proposed poster</span>
+                          <div className="rounded-xl overflow-hidden border border-kalvium-success/50 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt h-44">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={reqEvent.proposedChanges.posterUrl}
+                              alt="Proposed poster"
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
                         </div>
-                      ) : (
-                        <div className="p-3 rounded-xl bg-kalvium-surface-alt text-xs text-kalvium-muted">
-                          No specific field diff recorded.
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
 
-                    {/* Review Feedback note input + Action Buttons */}
-                    <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    {reqEvent.changesSummary && reqEvent.changesSummary.length > 0 && (
+                      <div className="overflow-x-auto rounded-xl border border-kalvium-border dark:border-kalvium-dark-border">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-kalvium-surface-alt/70 dark:bg-kalvium-dark-surface-alt/60 text-kalvium-muted">
+                            <tr>
+                              <th className="py-2.5 px-4 font-semibold">Field</th>
+                              <th className="py-2.5 px-4 font-semibold">Current</th>
+                              <th className="py-2.5 px-4 font-semibold">Proposed</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border">
+                            {reqEvent.changesSummary.map((diff: any, i: number) => (
+                              <tr key={i}>
+                                <td className="py-2.5 px-4 font-medium text-kalvium-text dark:text-kalvium-dark-text">
+                                  {diff.label || diff.field}
+                                </td>
+                                <td className="py-2.5 px-4 text-kalvium-muted line-through">
+                                  {String(diff.oldValue ?? "—")}
+                                </td>
+                                <td className="py-2.5 px-4 text-kalvium-success font-semibold">
+                                  {String(diff.newValue ?? "—")}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <div className="pt-4 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <input
                         type="text"
-                        placeholder="Optional review note or rationale for approval/decline..."
+                        placeholder="Optional note for the organizer..."
                         value={modReviewNotes[reqEvent.id] || ""}
                         onChange={(e) =>
-                          setModReviewNotes({
-                            ...modReviewNotes,
-                            [reqEvent.id]: e.target.value,
-                          })
+                          setModReviewNotes({ ...modReviewNotes, [reqEvent.id]: e.target.value })
                         }
-                        className="w-full sm:max-w-md px-3.5 py-2 rounded-xl text-xs bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text focus:outline-none focus:border-kalvium-coral"
+                        className="w-full sm:max-w-md px-3.5 py-2.5 rounded-xl text-sm bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text focus:outline-none focus:border-kalvium-coral"
                       />
 
-                      <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
+                      <div className="flex items-center gap-2.5 shrink-0">
                         <button
                           type="button"
                           disabled={isReviewing}
                           onClick={() => handleReviewModification(reqEvent.id, "REJECT")}
-                          className="px-4 py-2 rounded-full border border-kalvium-coral/30 bg-kalvium-coral/10 hover:bg-kalvium-coral hover:text-white text-xs font-bold text-kalvium-coral transition active:scale-95 disabled:opacity-50"
+                          className="min-h-[40px] px-4 py-2 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral hover:bg-kalvium-coral hover:text-white text-xs font-semibold transition disabled:opacity-50"
                         >
-                          Decline Modification
+                          Decline
                         </button>
                         <button
                           type="button"
                           disabled={isReviewing}
                           onClick={() => handleReviewModification(reqEvent.id, "APPROVE")}
-                          className="px-5 py-2 rounded-full bg-kalvium-success hover:opacity-90 text-white text-xs font-bold shadow-sm transition active:scale-95 flex items-center gap-1.5 disabled:opacity-50"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-kalvium-success hover:opacity-90 text-white text-xs font-semibold transition disabled:opacity-50"
                         >
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>{isReviewing ? "Publishing..." : "Approve & Publish Updates"}</span>
+                          <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                          <span>{isReviewing ? "Publishing..." : "Approve updates"}</span>
                         </button>
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>
           )}
         </div>
-      ) : activeTab === "APPROVED" ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-sans uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted font-bold">
-              Campus Certified Events ({history.filter((h) => h.action === "APPROVED").length})
-            </span>
-          </div>
+      )}
+
+      {/* ---------------------------------------------------------------- */}
+      {/* TAB 3: APPROVED EVENTS                                           */}
+      {/* ---------------------------------------------------------------- */}
+      {activeTab === "APPROVED" && (
+        <div className="space-y-4 animate-fade-in">
+          <h2 className="font-sans text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+            Approved events ({approvedHistory.length})
+          </h2>
           {historyLoading ? (
-            <div className="py-20 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">Loading certified events...</div>
-          ) : history.filter((h) => h.action === "APPROVED").length === 0 ? (
-            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl max-w-xl mx-auto shadow-soft-xs">
-              <p className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink mb-1">No certified events recorded yet</p>
-              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">Approved events from the pending queue will be cataloged here.</p>
+            <ListSkeleton count={3} />
+          ) : approvedHistory.length === 0 ? (
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl">
+              <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted">
+                No approved events recorded yet.
+              </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {history
-                .filter((h) => h.action === "APPROVED")
-                .map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="p-5 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-success/40 shadow-soft-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all duration-200"
-                  >
+            <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+              {approvedHistory.map((entry) => (
+                <HistoryEventRow
+                  key={entry.id}
+                  entry={entry}
+                  confirmDeleteId={confirmDeleteId}
+                  onSetConfirmDelete={setConfirmDeleteId}
+                  onDelete={handleManagerDeleteEvent}
+                  onEdit={setEditModalEvent}
+                  onViewAttendees={setAttendeesEvent}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ---------------------------------------------------------------- */}
+      {/* TAB 4: DECLINED SUBMISSIONS                                      */}
+      {/* ---------------------------------------------------------------- */}
+      {activeTab === "DECLINED" && (
+        <div className="space-y-4 animate-fade-in">
+          <h2 className="font-sans text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+            Declined submissions ({declinedHistory.length})
+          </h2>
+          {historyLoading ? (
+            <ListSkeleton count={3} />
+          ) : declinedHistory.length === 0 ? (
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl">
+              <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted">
+                No declined submissions.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface overflow-hidden">
+              {declinedHistory.map((entry) => (
+                <div key={entry.id} className="p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                     <div className="flex items-start gap-4 min-w-0">
-                      <img
-                        src={entry.event?.posterUrl || "/images/placeholder.svg"}
-                        alt={entry.event?.title || "Event"}
-                        className="w-16 h-16 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <span className="text-[10px] font-sans uppercase tracking-wider font-bold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-success border border-kalvium-border dark:border-kalvium-dark-border px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Approved & Certified
+                      <PosterThumb posterUrl={entry.event?.posterUrl} title={entry.event?.title || "Event"} muted />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral px-2 py-0.5 rounded-md">
+                            <XCircle className="w-3 h-3" aria-hidden="true" />
+                            <span>Declined</span>
                           </span>
-                          {entry.event?.isModified && (
-                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
-                              🔄 Updated & Verified
-                            </span>
-                          )}
-                          {(entry.event?.submitterRole === "STUDENT" || entry.event?.organizer?.role === "STUDENT") && (
-                            <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 px-2 py-0.5 rounded-full">
-                              🎓 Student
-                            </span>
-                          )}
-                          <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full">
-                            {entry.event?.category}
-                          </span>
+                          <span className="text-[11px] text-kalvium-muted">{entry.event?.category}</span>
                         </div>
-                        <h4 className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink truncate">{entry.event?.title}</h4>
-                        <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                          {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
+                        <h4 className="text-sm sm:text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
+                          {entry.event?.title}
+                        </h4>
+                        <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+                          {entry.event?.date} · {entry.event?.venue}
                         </p>
                       </div>
                     </div>
 
-                    <div className="sm:text-right shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-1.5">
-                      <div>
-                        <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted block">
-                          {new Date(entry.timestamp).toLocaleDateString()}
-                        </span>
-                        <span className="text-xs text-kalvium-ink dark:text-kalvium-dark-ink font-semibold block mt-0.5">
-                          Verified by {entry.manager?.name}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap mt-1">
-                        {entry.event && (
-                          <button
-                            type="button"
-                            onClick={() => setEditModalEvent(entry.event)}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface transition shadow-soft-xs active:scale-95"
-                            title="Directly edit event details as Campus Manager"
-                          >
-                            <Edit3 className="w-3 h-3 text-kalvium-coral" />
-                            <span>Direct Edit</span>
-                          </button>
-                        )}
-                        {entry.event?.id && (
-                          <button
-                            type="button"
-                            onClick={() => setAttendeesEvent({
-                              id: entry.event.id,
-                              title: entry.event.title,
-                              date: entry.event.date,
-                              venue: entry.event.venue,
-                            })}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-kalvium-coral hover:text-white px-2.5 py-1 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint hover:bg-kalvium-coral transition shadow-soft-xs"
-                          >
-                            <Users className="w-3 h-3" />
-                            <span>Attendees ({entry.event?.enrolledCount || 0})</span>
-                          </button>
-                        )}
-                        {entry.event?.id && (
-                          <Link
-                            href={`/events/${entry.event.id}`}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-kalvium-muted dark:text-kalvium-dark-muted hover:text-kalvium-coral transition"
-                          >
-                            <span>View Live</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </Link>
-                        )}
-                      </div>
+                    <div className="sm:text-right shrink-0 text-xs">
+                      <p className="text-kalvium-muted tabular-nums">
+                        {new Date(entry.timestamp).toLocaleDateString()}
+                      </p>
+                      <p className="font-medium text-kalvium-text dark:text-kalvium-dark-text mt-0.5">
+                        {entry.manager?.name}
+                      </p>
                     </div>
                   </div>
-                ))}
+                  {(entry.reason || entry.notes) && (
+                    <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted pt-2 border-t border-kalvium-border/70 dark:border-kalvium-dark-border/70">
+                      <span className="font-semibold text-kalvium-coral mr-1">Reason:</span>
+                      {entry.reason ? `${entry.reason} — ` : ""}
+                      {entry.notes || ""}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
-      ) : activeTab === "DECLINED" ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-sans uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted font-bold">
-              Declined Submissions ({history.filter((h) => h.action === "DECLINED").length})
-            </span>
-          </div>
-          {historyLoading ? (
-            <div className="py-20 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">Loading declined submissions...</div>
-          ) : history.filter((h) => h.action === "DECLINED").length === 0 ? (
-            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl max-w-xl mx-auto shadow-soft-xs">
-              <p className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink mb-1">No declined events</p>
-              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">Submissions declined during review will appear here with rationale.</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {history
-                .filter((h) => h.action === "DECLINED")
-                .map((entry) => (
-                  <div
-                    key={entry.id}
-                    className="p-5 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/40 shadow-soft-xs flex flex-col gap-3 transition-all duration-200"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                      <div className="flex items-start gap-4 min-w-0">
-                        <img
-                          src={entry.event?.posterUrl || "/images/placeholder.svg"}
-                          alt={entry.event?.title || "Event"}
-                          className="w-16 h-16 rounded-xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border opacity-70"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <span className="text-[10px] font-sans uppercase tracking-wider font-semibold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-coral border border-kalvium-border dark:border-kalvium-dark-border px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                              <XCircle className="w-3 h-3 text-kalvium-coral" />
-                              Declined
-                            </span>
-                            {(entry.event?.submitterRole === "STUDENT" || entry.event?.organizer?.role === "STUDENT") && (
-                              <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 px-2 py-0.5 rounded-full">
-                                🎓 Student
-                              </span>
-                            )}
-                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 rounded-full">
-                              {entry.event?.category}
-                            </span>
-                          </div>
-                          <h4 className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink truncate">{entry.event?.title}</h4>
-                          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                            {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
-                          </p>
-                        </div>
-                      </div>
+      )}
 
-                      <div className="sm:text-right shrink-0">
-                        <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted block">
-                          {new Date(entry.timestamp).toLocaleDateString()}
-                        </span>
-                        <span className="text-xs text-kalvium-ink dark:text-kalvium-dark-ink font-semibold block mt-0.5">
-                          Manager: {entry.manager?.name}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-2.5 border-t border-kalvium-border dark:border-kalvium-dark-border text-xs text-kalvium-ink/90 dark:text-kalvium-dark-ink/90 flex items-start gap-2">
-                      <span className="font-bold text-kalvium-coral shrink-0">Reason:</span>
-                      <span className="text-kalvium-ink/80 dark:text-kalvium-dark-ink/80">
-                        {entry.reason ? `${entry.reason} — ` : ""}
-                        {entry.notes || "No additional feedback provided."}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          )}
-        </div>
-      ) : activeTab === "ACHIEVEMENTS" ? (
+      {/* ---------------------------------------------------------------- */}
+      {/* TAB 5: STUDENT ACHIEVEMENTS                                      */}
+      {/* ---------------------------------------------------------------- */}
+      {activeTab === "ACHIEVEMENTS" && (
         <div className="space-y-6 animate-fade-in">
-          {/* Section Hero / Overview Card */}
-          <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-amber-500/10 via-kalvium-coral/5 to-amber-500/10 border border-amber-500/25 shadow-soft-sm">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md shadow-amber-500/25 shrink-0">
-                  <Trophy className="w-6 h-6" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text">
-                    Campus Student Achievements &amp; Credentials
-                  </h2>
-                  <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                    Centralized verification records, podium finishes, trophies, certificates, and performance demos across all events.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 self-start md:self-center">
-                <button
-                  type="button"
-                  onClick={fetchAchievements}
-                  disabled={achievementsLoading}
-                  className="px-4 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:border-amber-500 text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text transition active:scale-95 flex items-center gap-1.5 shadow-soft-xs"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${achievementsLoading ? "animate-spin text-amber-500" : ""}`} />
-                  <span>Refresh Records</span>
-                </button>
-              </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-kalvium-border dark:divide-kalvium-dark-border rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border">
+            <div className="px-6 py-5">
+              <p className="text-xs font-medium text-kalvium-muted">Submissions</p>
+              <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums text-kalvium-text dark:text-kalvium-dark-text">
+                {achievementStats.totalSubmissions}
+              </p>
             </div>
-
-            {/* Quick KPI stats pill strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-amber-500/20">
-              <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-kalvium-dark-surface/80 border border-kalvium-border dark:border-kalvium-dark-border">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-kalvium-muted block mb-0.5">
-                  Total Credentials
-                </span>
-                <span className="text-xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text">
-                  {achievementStats.totalSubmissions}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-kalvium-dark-surface/80 border border-kalvium-border dark:border-kalvium-dark-border">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-amber-600 dark:text-amber-400 block mb-0.5">
-                  Podiums &amp; Winners
-                </span>
-                <span className="text-xl font-sans font-bold text-amber-600 dark:text-amber-400">
-                  {achievementStats.totalAwards}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-kalvium-dark-surface/80 border border-kalvium-border dark:border-kalvium-dark-border">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-kalvium-coral block mb-0.5">
-                  Squad / Team Entries
-                </span>
-                <span className="text-xl font-sans font-bold text-kalvium-coral">
-                  {achievementStats.totalTeams}
-                </span>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/80 dark:bg-kalvium-dark-surface/80 border border-kalvium-border dark:border-kalvium-dark-border">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-600 dark:text-emerald-400 block mb-0.5">
-                  Unique Achievers
-                </span>
-                <span className="text-xl font-sans font-bold text-emerald-600 dark:text-emerald-400">
-                  {achievementStats.uniqueStudents}
-                </span>
-              </div>
+            <div className="px-6 py-5">
+              <p className="text-xs font-medium text-kalvium-muted">Awards</p>
+              <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums text-kalvium-warning">
+                {achievementStats.totalAwards}
+              </p>
+            </div>
+            <div className="px-6 py-5">
+              <p className="text-xs font-medium text-kalvium-muted">Team entries</p>
+              <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums text-kalvium-coral">
+                {achievementStats.totalTeams}
+              </p>
+            </div>
+            <div className="px-6 py-5">
+              <p className="text-xs font-medium text-kalvium-muted">Students</p>
+              <p className="mt-1.5 font-sans text-2xl font-bold tabular-nums text-kalvium-success">
+                {achievementStats.uniqueStudents}
+              </p>
             </div>
           </div>
 
-          {/* Search & Filter Bar */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
-              <Search className="w-3.5 h-3.5 text-kalvium-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-kalvium-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="text"
                 value={achievementSearch}
                 onChange={(e) => setAchievementSearch(e.target.value)}
-                placeholder="Search student, event, award, or team..."
-                className="w-full text-xs pl-9 pr-3 py-2 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text focus:outline-none focus:border-amber-500 transition"
+                placeholder="Search student, event, or team..."
+                className="w-full text-sm pl-10 pr-3 py-2.5 rounded-xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text focus:outline-none focus:border-kalvium-coral"
               />
             </div>
 
-            <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
                 { id: "ALL", label: `All (${achievements.length})` },
-                { id: "AWARDS", label: `🏆 Podiums (${achievements.filter((a) => a.hasWonPrize).length})` },
-                { id: "TEAMS", label: `👥 Teams (${achievements.filter((a) => a.isTeamEvent).length})` },
-                { id: "PARTICIPATION", label: `📜 Participation` },
-              ].map((tab) => (
+                { id: "AWARDS", label: `Awards (${achievements.filter((a) => a.hasWonPrize).length})` },
+                { id: "TEAMS", label: `Teams (${achievements.filter((a) => a.isTeamEvent).length})` },
+                { id: "PARTICIPATION", label: "Participation" },
+              ].map((filter) => (
                 <button
-                  key={tab.id}
+                  key={filter.id}
                   type="button"
-                  onClick={() => setAchievementFilter(tab.id as any)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition active:scale-95 ${
-                    achievementFilter === tab.id
-                      ? "bg-kalvium-text dark:bg-white text-white dark:text-kalvium-text"
-                      : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-muted hover:text-kalvium-text border border-kalvium-border dark:border-kalvium-dark-border"
+                  onClick={() => setAchievementFilter(filter.id as any)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                    achievementFilter === filter.id
+                      ? "bg-kalvium-text dark:bg-kalvium-dark-text text-white dark:text-kalvium-dark-bg"
+                      : "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-muted hover:text-kalvium-text"
                   }`}
                 >
-                  {tab.label}
+                  {filter.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* List of achievements */}
           {achievementsLoading ? (
-            <div className="py-24 text-center text-xs text-kalvium-muted flex flex-col items-center justify-center gap-3">
-              <div className="w-8 h-8 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" />
-              <span>Loading campus student achievements...</span>
-            </div>
+            <ListSkeleton count={3} />
           ) : filteredAchievements.length === 0 ? (
-            <div className="py-16 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl p-8 shadow-soft-sm max-w-lg mx-auto">
-              <div className="w-12 h-12 rounded-full bg-amber-500/10 text-amber-600 flex items-center justify-center mx-auto mb-3">
-                <Trophy className="w-6 h-6" />
-              </div>
-              <h3 className="text-base font-bold text-kalvium-text dark:text-kalvium-dark-text mb-1">
-                {achievementSearch ? "No Matching Achievements Found" : "No Student Achievements Uploaded Yet"}
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-2xl max-w-lg mx-auto">
+              <Trophy className="w-8 h-8 text-kalvium-warning mx-auto mb-3" aria-hidden="true" />
+              <h3 className="text-base font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                {achievementSearch ? "No matching records" : "No achievements uploaded yet"}
               </h3>
-              <p className="text-xs text-kalvium-muted max-w-sm mx-auto">
+              <p className="text-sm text-kalvium-muted mt-1.5">
                 {achievementSearch
-                  ? "Try searching with a different student name, email, event title, or tag."
-                  : "When students upload certificates, medals, trophies, or demo links for campus events, they will automatically appear here for verification and records."}
+                  ? "Try a different student name, event title, or team."
+                  : "Student certificates and awards will appear here once uploaded."}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {filteredAchievements.map((item) => (
-                <div
+                <article
                   key={item.id}
-                  className="rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border p-5 sm:p-6 shadow-soft-xs hover:border-amber-500/40 hover:shadow-soft-sm transition-all space-y-4 flex flex-col justify-between"
+                  className="rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border p-5 flex flex-col justify-between gap-4"
                 >
-                  <div className="space-y-3.5">
-                    {/* Student Info & Date */}
+                  <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={
-                            `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(item.userEmail || item.userName)}`
-                          }
-                          alt={item.userName}
-                          className="w-10 h-10 rounded-2xl bg-kalvium-surface-alt border border-kalvium-border shrink-0 object-cover"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <h4 className="text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text truncate">
-                              {item.userName}
-                            </h4>
-                            <span className="px-2 py-0.5 rounded-full bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success font-semibold text-[10px] inline-flex items-center gap-1 border border-kalvium-success/20">
-                              <ShieldCheck size={11} /> Verified
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-kalvium-muted truncate">
-                            {item.userEmail}
-                          </p>
-                        </div>
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
+                          {item.userName}
+                        </h4>
+                        <p className="text-xs text-kalvium-muted truncate">{item.userEmail}</p>
                       </div>
-
-                      <span className="text-[10px] text-kalvium-muted shrink-0 font-medium bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-1 rounded-full border border-kalvium-border">
+                      <span className="text-[11px] text-kalvium-muted tabular-nums shrink-0">
                         {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "Recent"}
                       </span>
                     </div>
 
-                    {/* Event & Certificate Type */}
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {renderCertificateBadge(item.certificateType, item.hasWonPrize, item.awardTitle)}
-                        {item.isTeamEvent && (
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-kalvium-surface-alt text-kalvium-text border border-kalvium-border flex items-center gap-1">
-                            <Users size={12} />
-                            {item.teamName || "Team"}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-kalvium-text dark:text-kalvium-dark-text">
-                        {item.eventTitle || "Campus Event"}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {renderCertificateBadge(item.certificateType, item.hasWonPrize, item.awardTitle)}
+                      {item.isTeamEvent && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text">
+                          <Users size={12} aria-hidden="true" />
+                          <span>{item.teamName || "Team"}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+                        {item.eventTitle || "Campus event"}
                       </h3>
                       {(item.eventDate || item.eventVenue) && (
-                        <p className="text-xs text-kalvium-muted flex items-center gap-2">
-                          {item.eventDate && <span>📅 {item.eventDate}</span>}
-                          {item.eventVenue && <span>📍 {item.eventVenue}</span>}
+                        <p className="text-xs text-kalvium-muted mt-1 flex items-center gap-3 flex-wrap">
+                          {item.eventDate && (
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="w-3 h-3" aria-hidden="true" />
+                              {item.eventDate}
+                            </span>
+                          )}
+                          {item.eventVenue && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3" aria-hidden="true" />
+                              {item.eventVenue}
+                            </span>
+                          )}
                         </p>
                       )}
                     </div>
 
-                    {/* Team Members */}
                     {item.isTeamEvent && item.teammates && item.teammates.length > 0 && (
-                      <div className="p-2.5 rounded-2xl bg-kalvium-surface-alt/80 dark:bg-kalvium-dark-surface-alt/60 border border-kalvium-border text-xs space-y-1">
-                        <span className="text-[10px] uppercase font-bold text-kalvium-muted tracking-wider block">
-                          Squad Members
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {item.teammates.map((m: any, i: number) => (
-                            <span
-                              key={i}
-                              className="px-2 py-0.5 rounded-lg bg-white dark:bg-kalvium-dark-surface text-[11px] border border-kalvium-border text-kalvium-text"
-                            >
-                              {m.name} {m.role ? `(${m.role})` : ""}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                      <p className="text-xs text-kalvium-muted bg-kalvium-surface-alt/60 dark:bg-kalvium-dark-surface-alt/50 px-3 py-2 rounded-xl">
+                        Team:{" "}
+                        {item.teammates
+                          .map((m: any) => (m.role ? `${m.name} (${m.role})` : m.name))
+                          .join(", ")}
+                      </p>
                     )}
 
-                    {/* Student Notes / Project info */}
                     {(item.projectTitle || item.notes) && (
-                      <div className="text-xs text-kalvium-muted space-y-0.5 bg-kalvium-surface-alt/40 p-2.5 rounded-2xl border border-kalvium-border/60">
-                        {item.projectTitle && (
-                          <p className="font-semibold text-kalvium-text">
-                            Entry: {item.projectTitle}
-                          </p>
-                        )}
-                        {item.notes && <p className="italic">"{item.notes}"</p>}
-                      </div>
+                      <p className="text-xs text-kalvium-muted">
+                        {item.projectTitle ? <strong className="text-kalvium-text dark:text-kalvium-dark-text mr-1">{item.projectTitle}:</strong> : null}
+                        {item.notes || ""}
+                      </p>
                     )}
                   </div>
 
-                  {/* Document & Event Links */}
-                  <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between gap-2 text-xs">
                     {item.certificateUrl ? (
                       item.certificateUrl.toLowerCase().includes(".pdf") ? (
                         <a
                           href={item.certificateUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-kalvium-coral hover:underline"
+                          className="inline-flex items-center gap-1.5 font-semibold text-kalvium-coral hover:underline"
                         >
-                          <FileText size={14} />
-                          <span>View PDF Certificate ↗</span>
+                          <FileText size={13} aria-hidden="true" />
+                          <span>Open PDF</span>
                         </a>
                       ) : (
                         <button
@@ -2108,35 +1567,33 @@ export default function CampusManagerVerificationQueue() {
                               isPdf: false,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-kalvium-coral hover:underline"
+                          className="inline-flex items-center gap-1.5 font-semibold text-kalvium-coral hover:underline"
                         >
-                          <ImageIcon size={14} />
-                          <span>View Image Certificate</span>
+                          <ImageIcon size={13} aria-hidden="true" />
+                          <span>View certificate</span>
                         </button>
                       )
                     ) : (
-                      <span className="text-[11px] text-kalvium-muted">
-                        No certificate document attached
-                      </span>
+                      <span className="text-kalvium-muted">No file attached</span>
                     )}
 
                     <Link
                       href={`/events/${item.eventId}`}
                       target="_blank"
-                      className="text-xs text-kalvium-muted hover:text-kalvium-coral transition font-medium flex items-center gap-1"
+                      className="inline-flex items-center gap-1 text-kalvium-muted hover:text-kalvium-coral font-medium"
                     >
-                      <span>Event Page</span>
-                      <ArrowRight size={12} />
+                      <span>Event</span>
+                      <ArrowRight size={12} aria-hidden="true" />
                     </Link>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
           )}
         </div>
-      ) : null}
+      )}
 
-      {/* Decline Reason Modal */}
+      {/* Modals */}
       {selectedEvent && (
         <DeclineReasonModal
           isOpen={declineModalOpen}
@@ -2146,7 +1603,6 @@ export default function CampusManagerVerificationQueue() {
         />
       )}
 
-      {/* Attendee Roster Modal */}
       {attendeesEvent && (
         <EventAttendeesModal
           isOpen={Boolean(attendeesEvent)}
@@ -2158,7 +1614,6 @@ export default function CampusManagerVerificationQueue() {
         />
       )}
 
-      {/* Edit Event Modal (Manager Direct Edit) */}
       {editModalEvent && (
         <EditEventModal
           isOpen={Boolean(editModalEvent)}
@@ -2166,51 +1621,51 @@ export default function CampusManagerVerificationQueue() {
           event={editModalEvent}
           userRole="CAMPUS_MANAGER"
           onSuccess={() => {
-            setSuccessToast("Event details updated directly by Campus Manager!");
-            setTimeout(() => setSuccessToast(null), 4000);
+            showNotice("success", "Event details updated.");
             fetchPendingQueue();
             fetchHistory();
           }}
         />
       )}
 
-      {/* Certificate / Media Preview Modal */}
       {previewMedia && (
         <div
-          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+          className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-[#17140F]/80 backdrop-blur-sm animate-fade-in"
           onClick={() => setPreviewMedia(null)}
         >
           <div
-            className="relative max-w-4xl max-h-[90vh] bg-white dark:bg-kalvium-dark-surface rounded-3xl overflow-hidden border border-kalvium-border dark:border-kalvium-dark-border shadow-2xl flex flex-col"
+            className="relative max-w-4xl max-h-[90vh] bg-white dark:bg-kalvium-dark-surface rounded-2xl overflow-hidden border border-kalvium-border dark:border-kalvium-dark-border shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 border-b border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between bg-kalvium-surface-alt/50 dark:bg-kalvium-dark-surface-alt/30 shrink-0">
-              <h4 className="text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text truncate">
+            <div className="px-5 py-3.5 border-b border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between gap-4">
+              <h4 className="text-sm font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
                 {previewMedia.title}
               </h4>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <a
                   href={previewMedia.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3 py-1 rounded-full text-xs font-semibold bg-white dark:bg-kalvium-dark-surface border border-kalvium-border hover:border-kalvium-coral transition"
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition"
                 >
-                  Open in New Tab ↗
+                  Open in tab
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewMedia(null)}
-                  className="p-1.5 rounded-full hover:bg-kalvium-surface-alt text-kalvium-muted hover:text-kalvium-text transition active:scale-90"
+                  aria-label="Close preview"
+                  className="p-1.5 rounded-full hover:bg-kalvium-surface-alt text-kalvium-muted hover:text-kalvium-text transition"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
-            <div className="p-4 overflow-auto flex items-center justify-center max-h-[calc(90vh-60px)]">
+            <div className="p-4 overflow-auto flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={previewMedia.url}
                 alt={previewMedia.title}
-                className="max-w-full max-h-[75vh] object-contain rounded-xl shadow-soft-sm"
+                className="max-w-full max-h-[75vh] object-contain rounded-xl"
               />
             </div>
           </div>
@@ -2220,31 +1675,207 @@ export default function CampusManagerVerificationQueue() {
   );
 }
 
+function FieldBlock({
+  label,
+  confidence,
+  highlight = false,
+  hint,
+  children,
+}: {
+  label: string;
+  confidence?: ConfidenceLevel | string;
+  highlight?: boolean;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={`p-3 rounded-xl border space-y-1.5 ${
+        highlight
+          ? "bg-kalvium-warning-tint/60 dark:bg-kalvium-dark-warning-tint border-kalvium-warning-border dark:border-kalvium-warning/40"
+          : "bg-kalvium-surface-alt/50 dark:bg-kalvium-dark-surface-alt/40 border-kalvium-border dark:border-kalvium-dark-border"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-kalvium-muted dark:text-kalvium-dark-muted">{label}</span>
+        {renderConfidenceBadge(confidence)}
+      </div>
+      {children}
+      {hint && <p className="text-[11px] font-medium text-kalvium-warning pt-0.5">{hint}</p>}
+    </div>
+  );
+}
+
+function HistoryEventRow({
+  entry,
+  confirmDeleteId,
+  onSetConfirmDelete,
+  onDelete,
+  onEdit,
+  onViewAttendees,
+}: {
+  entry: any;
+  confirmDeleteId: string | null;
+  onSetConfirmDelete: (id: string | null) => void;
+  onDelete: (id: string) => void;
+  onEdit: (event: any) => void;
+  onViewAttendees: (event: { id: string; title: string; date?: string; venue?: string }) => void;
+}) {
+  const ev = entry.event;
+  return (
+    <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex items-start gap-4 min-w-0">
+        <PosterThumb posterUrl={ev?.posterUrl} title={ev?.title || "Event"} />
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success px-2 py-0.5 rounded-md">
+              <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+              <span>Approved</span>
+            </span>
+            {ev?.isModified && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint text-kalvium-warning px-2 py-0.5 rounded-md">
+                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                <span>Updated</span>
+              </span>
+            )}
+            <span className="text-[11px] text-kalvium-muted">{ev?.category}</span>
+          </div>
+          <h4 className="text-sm sm:text-base font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">
+            {ev?.title}
+          </h4>
+          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
+            {ev?.endDate && ev.endDate !== ev.date ? `${ev.date} to ${ev.endDate}` : ev?.date} · {ev?.venue}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap shrink-0 self-end sm:self-center">
+        {ev && (
+          <button
+            type="button"
+            onClick={() => onEdit(ev)}
+            className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-text dark:text-kalvium-dark-text hover:border-kalvium-coral hover:text-kalvium-coral transition"
+          >
+            <Edit3 className="w-3 h-3" aria-hidden="true" />
+            <span>Edit</span>
+          </button>
+        )}
+        {ev?.id && (
+          <button
+            type="button"
+            onClick={() =>
+              onViewAttendees({
+                id: ev.id,
+                title: ev.title,
+                date: ev.date,
+                venue: ev.venue,
+              })
+            }
+            className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral hover:bg-kalvium-coral hover:text-white text-xs font-semibold transition tabular-nums"
+          >
+            <Users className="w-3 h-3" aria-hidden="true" />
+            <span>{ev.enrolledCount || 0}</span>
+          </button>
+        )}
+        {ev?.id && (
+          <Link
+            href={`/events/${ev.id}`}
+            className="inline-flex items-center gap-1 min-h-[36px] px-3 py-1 rounded-full text-xs font-medium text-kalvium-muted hover:text-kalvium-coral transition"
+          >
+            <span>View</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </Link>
+        )}
+        {ev?.id &&
+          (confirmDeleteId === ev.id ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onDelete(ev.id)}
+                className="min-h-[32px] px-3 rounded-full text-xs font-semibold bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition"
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetConfirmDelete(null)}
+                className="min-h-[32px] px-3 rounded-full text-xs font-medium text-kalvium-muted border border-kalvium-border dark:border-kalvium-dark-border"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSetConfirmDelete(ev.id)}
+              aria-label={`Delete ${ev.title}`}
+              title="Delete event"
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full text-kalvium-muted hover:text-kalvium-coral border border-kalvium-border dark:border-kalvium-dark-border transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function renderCertificateBadge(type?: string, hasWon?: boolean, awardTitle?: string) {
+  if (hasWon) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-kalvium-warning-tint dark:bg-kalvium-dark-warning-tint text-kalvium-warning">
+        <Trophy size={12} aria-hidden="true" />
+        <span>{awardTitle || "Award winner"}</span>
+      </span>
+    );
+  }
+  const label =
+    type === "WINNER"
+      ? "Winner"
+      : type === "RUNNER_UP"
+      ? "Runner up"
+      : type === "SPECIAL_MENTION"
+      ? "Special mention"
+      : type === "MERIT"
+      ? "Merit"
+      : "Participation";
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral">
+      <Award size={12} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 function renderConfidenceBadge(level?: ConfidenceLevel | string) {
   if (level === "MANUAL") {
     return (
-      <span className="text-[10px] font-sans font-semibold text-kalvium-coral bg-kalvium-coral/10 border border-kalvium-coral/30 px-2 py-0.5 rounded-full">
-        ✍️ Manual Entry
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-kalvium-coral">
+        <PenTool className="w-3 h-3" aria-hidden="true" />
+        <span>Manual</span>
       </span>
     );
   }
   if (level === "HIGH") {
     return (
-      <span className="text-[10px] font-sans font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-        ✓ High
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-kalvium-success">
+        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+        <span>High</span>
       </span>
     );
   }
   if (level === "MEDIUM") {
     return (
-      <span className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-full">
-        ⚠ Medium
+      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-kalvium-warning">
+        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+        <span>Check</span>
       </span>
     );
   }
   return (
-    <span className="text-[10px] font-sans font-semibold text-rose-700 dark:text-rose-400 bg-rose-500/10 border border-rose-500/30 px-2 py-0.5 rounded-full">
-      ⚠ Low (Scrutinize)
+    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-kalvium-coral">
+      <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+      <span>Verify</span>
     </span>
   );
 }
