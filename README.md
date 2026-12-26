@@ -1,4 +1,8 @@
-# CampusHub
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="public/brand/campus-hub-header-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="public/brand/campus-hub-header-light.png" />
+  <img alt="CampusHub" src="public/brand/campus-hub-header-light.png" width="260" />
+</picture>
 
 Verified campus events platform built with Next.js 14 and Firebase — turn event flyers into staff-approved listings with automatic schedule clash detection.
 
