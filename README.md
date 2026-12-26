@@ -1,12 +1,16 @@
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="public/brand/campus-hub-header-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="public/brand/campus-hub-header-light.png" />
-  <img alt="CampusHub" src="public/brand/campus-hub-header-light.png" width="260" />
+  <img alt="CampusHub" src="public/brand/campus-hub-header-light.png" width="280" />
 </picture>
 
 Verified campus events platform built with Next.js 14 and Firebase — turn event flyers into staff-approved listings with automatic schedule clash detection.
 
 **[Live Demo](https://campus-hub-lilac.vercel.app)** · **[Releases (v1.1.0)](https://github.com/UdeepChowdary/CampusHub/releases)** · **[Quick Start](#quick-start)** · **[API Reference](#api-reference)**
+
+</div>
 
 ![CampusHub landing page preview](docs/assets/campushub-hero.png)
 
