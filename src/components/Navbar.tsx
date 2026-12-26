@@ -61,6 +61,9 @@ function NavbarContent() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mobileMenuOpen]);
 
+  if (pathname === "/login" || pathname === "/register") {
+    return null;
+  }
 
   return (
     <>
@@ -262,20 +265,12 @@ function NavbarContent() {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/login"
-                  className="text-xs font-medium px-4 py-2 rounded-full text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral transition-colors"
-                >
-                  Sign in
-                </Link>
-                <Link
-                  href="/register"
-                  className="text-xs font-semibold px-4 py-2 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white transition-colors shadow-xs active:scale-95"
-                >
-                  Register
-                </Link>
-              </div>
+              <Link
+                href="/login"
+                className="text-xs font-semibold px-5 py-2 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white transition-colors shadow-xs active:scale-95"
+              >
+                Sign in
+              </Link>
             )}
           </div>
 
@@ -460,20 +455,13 @@ function NavbarContent() {
                 </button>
               </div>
             ) : (
-              <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border grid grid-cols-2 gap-2">
+              <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border">
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="text-center py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text text-xs font-medium"
+                  className="block w-full text-center py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-semibold shadow-xs transition-colors"
                 >
-                  Sign In
-                </Link>
-                <Link
-                  href="/register"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="text-center py-2 rounded-full bg-kalvium-coral text-white text-xs font-semibold shadow-xs"
-                >
-                  Register
+                  Sign in with Google
                 </Link>
               </div>
             )}
