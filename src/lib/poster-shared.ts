@@ -9,6 +9,8 @@ export interface FieldConfidence {
 export interface ExtractedEventData {
   title: string;
   date: string;           // YYYY-MM-DD
+  endDate?: string;       // YYYY-MM-DD (optional, for multi-day events)
+  isMultiDay?: boolean;
   startTime: string;      // e.g. "10:00 AM"
   endTime: string;        // e.g. "01:00 PM"
   venue: string;

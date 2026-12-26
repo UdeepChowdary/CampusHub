@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
     }
 
     let events: any[] = rawApproved.map((data: any) => {
-      const isPast = isEventPast(data.date, data.endTime, now, data.startTime);
+      const isPast = isEventPast(data.date, data.endTime, now, data.startTime, data.endDate);
       return { ...data, isPast };
     });
 
@@ -50,11 +50,11 @@ export async function GET(req: NextRequest) {
     } else if (dateFilter === "UPCOMING") {
       events = events.filter((e: any) => !e.isPast);
     } else if (dateFilter === "TODAY") {
-      events = events.filter((e: any) => e.date === todayStr && !e.isPast);
+      events = events.filter((e: any) => (e.date <= todayStr && (e.endDate ? e.endDate >= todayStr : e.date === todayStr)) && !e.isPast);
     } else if (dateFilter === "TOMORROW") {
-      events = events.filter((e: any) => e.date === tomorrowStr && !e.isPast);
+      events = events.filter((e: any) => (e.date <= tomorrowStr && (e.endDate ? e.endDate >= tomorrowStr : e.date === tomorrowStr)) && !e.isPast);
     } else if (dateFilter === "THIS_WEEK") {
-      events = events.filter((e: any) => e.date >= todayStr && e.date <= nextWeekStr && !e.isPast);
+      events = events.filter((e: any) => (e.date <= nextWeekStr && (e.endDate || e.date) >= todayStr) && !e.isPast);
     }
     // Note: If dateFilter is "ALL" or omitted, all approved events are included
 

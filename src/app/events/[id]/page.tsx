@@ -22,6 +22,9 @@ import {
   Trash2,
   AlertTriangle,
   Award,
+  Edit3,
+  RefreshCw,
+  ArrowRight,
 } from "lucide-react";
 import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
 import dynamic from "next/dynamic";
@@ -30,10 +33,11 @@ const EventAttendeesModal = dynamic(() => import("@/components/EventAttendeesMod
 const RequestDeleteModal = dynamic(() => import("@/components/RequestDeleteModal"), { ssr: false });
 const UploadCertificateModal = dynamic(() => import("@/components/UploadCertificateModal"), { ssr: false });
 const EventHallOfFame = dynamic(() => import("@/components/EventHallOfFame"), { ssr: false });
+const EditEventModal = dynamic(() => import("@/components/EditEventModal"), { ssr: false });
 import MagneticButton from "@/components/MagneticButton";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/Toast";
-import { isStartingSoon, getHumanCountdown, isEventPast } from "@/lib/time";
+import { isStartingSoon, getHumanCountdown, isEventPast, formatHumanEventDate, getEventDurationDays } from "@/lib/time";
 
 export default function EventDetailPage() {
   const params = useParams();
@@ -62,6 +66,9 @@ export default function EventDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // Edit Event modal state
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
   // Certificate & Hall of Fame states (Part 2)
   const [certModalOpen, setCertModalOpen] = useState(false);
@@ -218,20 +225,22 @@ export default function EventDetailPage() {
           success("Event removed from your schedule.");
         }
       }
+    } catch {
+      toastError("Failed to update saved events.");
     } finally {
       setSaving(false);
+      setClashModalOpen(false);
     }
   };
 
   const handleDeleteEvent = async () => {
-    if (!event) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/organizer/events/${event.id}`, {
+      const res = await fetch(`/api/organizer/events/${id}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        success("Event permanently deleted by Manager.");
+        success("Event deleted permanently.");
         router.push("/events");
       } else {
         const data = await res.json();
@@ -247,36 +256,48 @@ export default function EventDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="glass h-[50vh] rounded-3xl animate-pulse" />
+      <div className="min-h-screen bg-kalvium-bg dark:bg-kalvium-dark-bg flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-3 border-kalvium-coral border-t-transparent animate-spin" />
+          <p className="text-xs font-mono uppercase tracking-wider text-kalvium-muted">Loading event details...</p>
+        </div>
       </div>
     );
   }
 
   if (error || !event) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-24 text-center">
-        <div className="bg-white dark:bg-kalvium-dark-surface p-8 rounded-3xl border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-md">
-          <p className="font-display text-lg font-bold text-kalvium-text dark:text-kalvium-dark-text mb-2">Event Not Found</p>
-          <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mb-6">{error || "This event could not be found."}</p>
+      <div className="min-h-screen bg-kalvium-bg dark:bg-kalvium-dark-bg flex items-center justify-center p-4">
+        <div className="text-center max-w-md bg-white dark:bg-kalvium-dark-surface p-8 rounded-3xl border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium">
+          <h2 className="text-xl font-bold font-display text-kalvium-text dark:text-kalvium-dark-text mb-2">Notice</h2>
+          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mb-6">{error || "Event not found"}</p>
           <Link
             href="/events"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-semibold active:scale-95 transition shadow-sm"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-kalvium-coral text-white text-xs font-semibold hover:bg-kalvium-coral-hover transition"
           >
-            <ArrowLeft size={16} />
-            <span>Back to Discovery</span>
+            <ArrowLeft size={14} />
+            <span>Back to Discovery Feed</span>
           </Link>
         </div>
       </div>
     );
   }
 
-  const isPast = Boolean(event.isPast) || isEventPast(event.date, event.endTime, undefined, event.startTime);
-  const startingSoon = !isPast && isStartingSoon(event.date, event.startTime);
-  const countdown = getHumanCountdown(event.date, event.startTime);
+  const isPast = isEventPast(event.date, event.endTime, undefined, event.startTime, event.endDate);
+  const startingSoon = !isPast && isStartingSoon(event.date, event.startTime, undefined, event.endTime, event.endDate);
+  const countdown = getHumanCountdown(event.date, event.startTime, undefined, event.endTime, event.endDate);
+  const isMultiDay = Boolean(event.isMultiDay || (event.endDate && event.endDate !== event.date));
+
+  const isOwner = Boolean(user?.id && (event.organizerId === user.id || event.organizer?.id === user.id));
+  const canEdit = isManager || isOwner || isOrganizer;
+
+  // Modification indicators
+  const isModified = Boolean(event.isModified) || (Array.isArray(event.recentChanges) && event.recentChanges.length > 0);
+  const dateWasModified = event.recentChanges?.some((c: any) => c.field === "date" || c.field === "endDate" || c.field === "startTime" || c.field === "endTime");
+  const venueWasModified = event.recentChanges?.some((c: any) => c.field === "venue");
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 animate-fade-in">
       {/* Back button */}
       <Link
         href="/events"
@@ -301,10 +322,21 @@ export default function EventDetailPage() {
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
 
         {/* Top Badges */}
-        <div className="absolute top-4 left-4 flex items-center gap-2">
+        <div className="absolute top-4 left-4 flex items-center gap-2 flex-wrap">
           <span className="rounded-full bg-white/90 dark:bg-kalvium-dark-surface/90 px-3 py-1 text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text backdrop-blur border border-kalvium-border dark:border-kalvium-dark-border shadow-xs">
             {event.category}
           </span>
+          {isMultiDay && (
+            <span className="rounded-full bg-purple-600/90 text-white px-3 py-1 text-xs font-bold shadow-xs backdrop-blur border border-purple-400/40">
+              {getEventDurationDays(event.date, event.endDate)} Days
+            </span>
+          )}
+          {isModified && (
+            <span className="rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-white flex items-center gap-1 shadow-xs animate-fade-in">
+              <RefreshCw size={12} className="shrink-0" />
+              <span>{dateWasModified ? "Rescheduled" : venueWasModified ? "Venue Changed" : "Updated Details"}</span>
+            </span>
+          )}
           {isPast && (
             <span className="rounded-full bg-kalvium-surface-alt/90 dark:bg-kalvium-dark-surface/90 px-3 py-1 text-xs font-bold text-kalvium-muted border border-kalvium-border dark:border-kalvium-dark-border shadow-xs backdrop-blur">
               Past Event
@@ -321,7 +353,7 @@ export default function EventDetailPage() {
         variants={{ show: { transition: { staggerChildren: 0.08, delayChildren: 0.3 } } }}
         className="mt-8 space-y-8"
       >
-        {/* Title and Save Action Bar */}
+        {/* Title and Action Bar */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
           <div>
             {isPast ? (
@@ -343,21 +375,33 @@ export default function EventDetailPage() {
           </div>
 
           <div className="shrink-0 flex items-center gap-3 flex-wrap">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditModalOpen(true)}
+                className="rounded-full px-5 py-2.5 text-xs font-bold flex items-center gap-2 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition active:scale-95 shadow-soft-xs"
+                title={isManager ? "Direct edit event details (Campus Manager)" : "Edit event details & request manager verification"}
+              >
+                <Edit3 size={15} />
+                <span>{isManager ? "Direct Edit Details" : "Edit Event Details"}</span>
+              </button>
+            )}
+
             {isManager ? (
               <>
                 <button
                   type="button"
                   onClick={() => setAttendeesModalOpen(true)}
-                  className="rounded-full px-5 py-2.5 text-xs font-bold flex items-center gap-2 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition active:scale-95 shadow-soft-xs"
+                  className="rounded-full px-4 py-2.5 text-xs font-semibold flex items-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-95 shadow-soft-xs"
                 >
-                  <Users size={16} />
-                  <span>Enrolled Students ({enrolledCount})</span>
+                  <Users size={15} className="text-kalvium-coral" />
+                  <span>Roster ({enrolledCount})</span>
                 </button>
                 <Link
                   href="/dashboard/manager"
                   className="rounded-full px-4 py-2.5 text-xs font-semibold flex items-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-95"
                 >
-                  <ShieldCheck size={16} className="text-kalvium-success" />
+                  <ShieldCheck size={15} className="text-kalvium-success" />
                   <span>Manager Portal</span>
                 </Link>
                 {confirmDelete ? (
@@ -393,16 +437,16 @@ export default function EventDetailPage() {
                 <button
                   type="button"
                   onClick={() => setAttendeesModalOpen(true)}
-                  className="rounded-full px-5 py-2.5 text-xs font-bold flex items-center gap-2 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition active:scale-95 shadow-soft-xs"
+                  className="rounded-full px-4 py-2.5 text-xs font-semibold flex items-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-95 shadow-soft-xs"
                 >
-                  <Users size={16} />
-                  <span>Enrolled Students ({enrolledCount})</span>
+                  <Users size={15} className="text-kalvium-coral" />
+                  <span>Roster ({enrolledCount})</span>
                 </button>
                 <Link
                   href="/dashboard/organizer"
                   className="rounded-full px-4 py-2.5 text-xs font-semibold flex items-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-95"
                 >
-                  <Sparkles size={16} className="text-kalvium-coral" />
+                  <Sparkles size={15} className="text-kalvium-coral" />
                   <span>Organizer Portal</span>
                 </Link>
                 {event.deletionRequested ? (
@@ -461,7 +505,7 @@ export default function EventDetailPage() {
                   className={`rounded-full px-5 py-3 text-xs font-semibold flex items-center gap-2 transition active:scale-95 border ${
                     isSaved
                       ? "bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-coral border-kalvium-coral/30 hover:bg-kalvium-coral-tint"
-                      : "bg-white dark:bg-kalvium-dark-surface text-kalvium-text dark:text-kalvium-dark-text border-kalvium-border dark:border-kalvium-dark-border hover:bg-kalvium-surface-alt"
+                      : "bg-white dark:bg-kalvium-dark-surface text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:bg-kalvium-surface-alt"
                   }`}
                 >
                   {isSaved ? (
@@ -491,15 +535,98 @@ export default function EventDetailPage() {
           </div>
         </div>
 
-        {/* Info Grid */}
+        {/* Modification Notice Banner if Event Details Were Corrected */}
+        {isModified && (
+          <div className="p-5 rounded-3xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 shadow-kalvium-sm space-y-4 animate-fade-in">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                <RefreshCw size={20} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                    Important Notice: Event Details Were Corrected &amp; Verified
+                  </h3>
+                  {event.lastModifiedAt && (
+                    <span className="text-xs text-amber-800/80 dark:text-amber-300 font-medium">
+                      • {new Date(event.lastModifiedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                    </span>
+                  )}
+                </div>
+                {event.modificationNote && (
+                  <p className="text-xs text-amber-900 dark:text-amber-200 mt-1 italic leading-relaxed">
+                    &quot;{event.modificationNote}&quot;
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Changes Breakdown Table */}
+            {Array.isArray(event.recentChanges) && event.recentChanges.length > 0 && (
+              <div className="pt-3 border-t border-amber-500/20 space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300 block">
+                  Summary of Corrected Details:
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {event.recentChanges.map((change: any, idx: number) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-kalvium-dark-surface/80 text-xs border border-amber-500/20 shadow-2xs">
+                      <span className="font-bold text-kalvium-text dark:text-kalvium-dark-text shrink-0">
+                        {change.label || change.field}:
+                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0 text-right">
+                        <span className="line-through text-kalvium-muted text-[11px] truncate max-w-[120px]">
+                          {change.oldValue}
+                        </span>
+                        <ArrowRight size={13} className="text-kalvium-coral shrink-0" />
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[160px]">
+                          {change.newValue}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pending Modification Notice for Organizer / Manager */}
+        {event?.modificationRequested && (
+          <div className="p-5 rounded-3xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-2 animate-fade-in shadow-kalvium-sm">
+            <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+              <AlertTriangle size={16} />
+              <span>Modification Request Pending Campus Manager Approval</span>
+            </div>
+            <p className="text-kalvium-text dark:text-kalvium-dark-text">
+              <strong>Stated Reason:</strong> {event.modificationReason || "Corrected event details"}
+            </p>
+          </div>
+        )}
+
+        {/* Info Grid with Correction Badges */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-kalvium-dark-surface rounded-2xl p-4 border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-sm">
-            <span className="flex items-center gap-2 text-xs font-medium text-kalvium-muted dark:text-kalvium-dark-muted mb-1">
-              <Calendar size={14} className="text-kalvium-coral" />
-              Date
-            </span>
-            <p className="font-display font-semibold text-kalvium-text dark:text-kalvium-dark-text">{event.date}</p>
-            <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">{countdown}</p>
+            <div className="flex items-center justify-between mb-1">
+              <span className="flex items-center gap-2 text-xs font-medium text-kalvium-muted dark:text-kalvium-dark-muted">
+                <Calendar size={14} className="text-kalvium-coral" />
+                {isMultiDay ? "Date (Multi-Day)" : "Date"}
+              </span>
+              {isMultiDay ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+                  {getEventDurationDays(event.date, event.endDate)} Days
+                </span>
+              ) : dateWasModified ? (
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  Corrected Date
+                </span>
+              ) : null}
+            </div>
+            <p className="font-display font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+              {isMultiDay ? formatHumanEventDate(event.date, event.endDate) : event.date}
+            </p>
+            <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
+              {isMultiDay ? `${event.date} to ${event.endDate}` : countdown}
+            </p>
           </div>
 
           <div className="bg-white dark:bg-kalvium-dark-surface rounded-2xl p-4 border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-sm">
@@ -512,10 +639,17 @@ export default function EventDetailPage() {
           </div>
 
           <div className="bg-white dark:bg-kalvium-dark-surface rounded-2xl p-4 border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-sm">
-            <span className="flex items-center gap-2 text-xs font-medium text-kalvium-muted dark:text-kalvium-dark-muted mb-1">
-              <MapPin size={14} className="text-kalvium-success" />
-              Campus Venue
-            </span>
+            <div className="flex items-center justify-between mb-1">
+              <span className="flex items-center gap-2 text-xs font-medium text-kalvium-muted dark:text-kalvium-dark-muted">
+                <MapPin size={14} className="text-kalvium-success" />
+                Campus Venue
+              </span>
+              {venueWasModified && (
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  New Venue
+                </span>
+              )}
+            </div>
             <p className="font-display font-semibold text-kalvium-text dark:text-kalvium-dark-text truncate">{event.venue}</p>
             <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">On campus</p>
           </div>
@@ -548,44 +682,44 @@ export default function EventDetailPage() {
               <h3 className="text-xs font-sans font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted mb-1">
                 AI Structured Summary
               </h3>
-              <p className="text-xs sm:text-sm text-kalvium-text dark:text-kalvium-dark-text leading-relaxed">
-                {event.summary}
-              </p>
+              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted leading-relaxed">{event.summary}</p>
             </div>
           )}
 
-          {/* Additional details: tags, contact, registration */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-6 border-t border-kalvium-border dark:border-kalvium-dark-border text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-            {event.tags && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-sans font-semibold text-kalvium-muted uppercase">Tags:</span>
-                {event.tags.split(",").map((t: string) => (
-                  <span key={t} className="rounded-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-0.5 text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border">
-                    {t.trim()}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {event.registrationUrl &&
-              event.registrationUrl !== "Not specified" &&
-              event.registrationUrl !== "Needs verification" &&
-              (event.registrationUrl.startsWith("http://") || event.registrationUrl.startsWith("https://")) && (
+          {/* Registration Link */}
+          {event.registrationUrl &&
+            event.registrationUrl !== "Not specified" &&
+            (event.registrationUrl.startsWith("http://") || event.registrationUrl.startsWith("https://")) && (
+              <div className="pt-2">
                 <a
                   href={event.registrationUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-semibold text-kalvium-coral hover:underline"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-kalvium-coral text-white font-semibold text-xs hover:bg-kalvium-coral-hover transition duration-200 shadow-soft-xs active:scale-95"
                 >
-                  <span>External Registration</span>
                   <ExternalLink size={14} />
+                  <span>Official Registration Link</span>
                 </a>
-              )}
-          </div>
+              </div>
+            )}
+
+          {/* Tags */}
+          {event.tags && (
+            <div className="pt-4 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-wrap gap-2">
+              {(Array.isArray(event.tags) ? event.tags : event.tags.split(",")).map((tag: string) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-3 py-1 text-xs text-kalvium-muted dark:text-kalvium-dark-muted border border-kalvium-border dark:border-kalvium-dark-border"
+                >
+                  #{tag.trim()}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Hall of Fame & Participants Showcase (Part 2) */}
-        <div className="bg-white dark:bg-kalvium-dark-surface rounded-3xl p-6 sm:p-8 border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-sm">
+        {/* Hall of Fame & Participants Showcase */}
+        <div className="pt-2">
           <EventHallOfFame
             eventId={event.id}
             eventTitle={event.title}
@@ -596,7 +730,7 @@ export default function EventDetailPage() {
         </div>
       </motion.div>
 
-      {/* Clash Warning Dialog */}
+      {/* Clash Warning Modal */}
       {clashData && (
         <ClashWarningModal
           isOpen={clashModalOpen}
@@ -622,6 +756,21 @@ export default function EventDetailPage() {
         eventTitle={event.title}
         eventDate={event.date}
         eventVenue={event.venue}
+      />
+
+      {/* Edit / Modify Event Modal */}
+      <EditEventModal
+        isOpen={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        event={event}
+        userRole={user?.role}
+        onSuccess={(updated) => {
+          if (updated) {
+            setEvent(updated);
+          } else {
+            fetchEvent();
+          }
+        }}
       />
 
       {/* Organizer Request Deletion Modal */}

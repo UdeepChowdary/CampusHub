@@ -14,11 +14,14 @@ import {
   Trash2,
   ShieldCheck,
   AlertTriangle,
+  Edit3,
+  ArrowRight,
 } from "lucide-react";
 import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
 import CreateEventStudio from "@/components/CreateEventStudio";
 import ManualEventForm from "@/components/ManualEventForm";
 import RequestDeleteModal from "@/components/RequestDeleteModal";
+import EditEventModal from "@/components/EditEventModal";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/Toast";
 import { getTimeGreeting } from "@/lib/time";
@@ -33,8 +36,12 @@ function OrganizerDashboardContent() {
   const [activeTab, setActiveTab] = useState<"SUBMISSIONS" | "CREATE_AI" | "CREATE_MANUAL">("SUBMISSIONS");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteRequestEvent, setDeleteRequestEvent] = useState<{ id: string; title: string; date?: string; venue?: string } | null>(null);
-  const { success, error } = useToast();
+  
+  // Edit Event modal states
+  const [editModalEvent, setEditModalEvent] = useState<any>(null);
+  const [editModalOpen, setEditModalOpen] = useState(false);
 
+  const { success, error } = useToast();
 
   const handleTabChange = (newTab: "SUBMISSIONS" | "CREATE_AI" | "CREATE_MANUAL") => {
     setActiveTab(newTab);
@@ -103,19 +110,43 @@ function OrganizerDashboardContent() {
         method: "DELETE",
       });
       if (res.ok) {
-        success("Deletion request withdrawn.");
+        success("Deletion request withdrawn successfully.");
         fetchOrganizerData();
       } else {
         const errorData = await res.json();
-        error(errorData.error || "Failed to withdraw deletion request.");
+        error(`Failed to withdraw deletion request: ${errorData.error || "Unknown error"}`);
       }
     } catch {
-      error("Network error while withdrawing deletion request.");
+      error("An error occurred while withdrawing the request.");
     }
   };
 
+  const handleCancelModificationRequest = async (eventId: string) => {
+    try {
+      const res = await fetch(`/api/events/${eventId}/modify`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        success("Modification request withdrawn successfully.");
+        fetchOrganizerData();
+      } else {
+        const errorData = await res.json();
+        error(errorData.error || "Failed to withdraw modification request.");
+      }
+    } catch {
+      error("An error occurred while cancelling the modification request.");
+    }
+  };
+
+  const handleOpenEdit = (ev: any) => {
+    setEditModalEvent(ev);
+    setEditModalOpen(true);
+  };
+
   useEffect(() => {
-    fetchOrganizerData();
+    if (user) {
+      fetchOrganizerData();
+    }
   }, [user]);
 
   if (authLoading) {
@@ -126,55 +157,42 @@ function OrganizerDashboardContent() {
     );
   }
 
-  if (!user || user.role?.toUpperCase() === "STUDENT") {
-    return (
-      <div className="max-w-md mx-auto px-4 py-24 text-center">
-        <div className="p-8 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border shadow-kalvium-md">
-          <p className="text-base font-bold text-kalvium-text dark:text-kalvium-dark-text mb-2">Organizer Access Required</p>
-          <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mb-6">
-            Please log in with an Organizer account to access this portal.
-          </p>
-          <Link
-            href="/login"
-            className="px-5 py-2.5 rounded-full bg-kalvium-coral hover:bg-kalvium-coral-hover text-white text-xs font-bold shadow-sm transition"
-          >
-            Sign In
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const stats = data?.stats || { total: 0, pending: 0, approved: 0, declined: 0 };
   const events = data?.events || [];
+  const stats = data?.stats || { pending: 0, approved: 0, declined: 0, total: 0 };
+  const greeting = getTimeGreeting();
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 animate-fade-in">
+      {/* Top Welcome Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <span className="text-xs font-sans uppercase tracking-widest text-kalvium-coral dark:text-kalvium-coral font-bold bg-kalvium-bg dark:bg-kalvium-dark-surface px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-xs inline-flex items-center gap-1.5">
-            {user?.role?.toUpperCase() === "CAMPUS_MANAGER" ? (
-              <>
-                <ShieldCheck className="w-3.5 h-3.5 text-kalvium-success" />
-                <span>Manager's Portal</span>
-              </>
-            ) : (
-              <span>Organizer's Portal</span>
-            )}
+          <span className="text-xs font-mono font-bold text-kalvium-coral uppercase tracking-wider block mb-1">
+            {greeting}, {user?.name?.split(" ")[0] || "Organizer"}
           </span>
-          <h1 className="text-3xl sm:text-4xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight mt-1.5">
-            {getTimeGreeting()}, {user.name}
+          <h1 className="text-2xl sm:text-3xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight">
+            Event Management Studio
           </h1>
           <p className="text-xs sm:text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
-            {user?.role?.toUpperCase() === "CAMPUS_MANAGER"
-              ? "Create campus events directly, manage submissions, and review verification queues."
-              : "Create events manually, monitor review queues, and track campus verification."}
+            Create AI-verified event proposals, monitor verification progress, and modify details.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {user?.role?.toUpperCase() === "CAMPUS_MANAGER" && (
+          <button
+            onClick={() => handleTabChange("CREATE_AI")}
+            className="px-4 py-2.5 rounded-full bg-kalvium-coral text-white text-xs font-bold shadow-soft-xs hover:bg-kalvium-coral/90 transition shrink-0 active:scale-95 flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>AI Poster Studio</span>
+          </button>
+          <button
+            onClick={() => handleTabChange("CREATE_MANUAL")}
+            className="px-4 py-2.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:border-kalvium-coral text-kalvium-text dark:text-kalvium-dark-text text-xs font-bold shadow-sm transition shrink-0 active:scale-95 flex items-center gap-1.5"
+          >
+            <PenTool className="w-3.5 h-3.5" />
+            <span>Manual Entry</span>
+          </button>
+          {user?.role === "CAMPUS_MANAGER" && (
             <Link
               href="/dashboard/manager"
               className="px-4 py-2.5 rounded-full border border-kalvium-success/30 bg-kalvium-success-tint dark:bg-kalvium-dark-success-tint text-kalvium-success text-xs font-bold shadow-soft-xs transition shrink-0 active:scale-95 flex items-center gap-1.5 hover:bg-kalvium-success hover:text-white"
@@ -257,7 +275,7 @@ function OrganizerDashboardContent() {
           />
         </div>
       ) : (
-        /* Tab 2: Your Submissions & Quick Metrics */
+        /* Tab: Your Submissions & Metrics */
         <div className="space-y-6 animate-fade-in">
           {/* Status Metrics Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -275,7 +293,7 @@ function OrganizerDashboardContent() {
             <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border shadow-soft-xs transition-all hover:-translate-y-0.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-semibold block mb-1">
-                  Approved & Public
+                  Approved &amp; Public
                 </span>
                 <CheckCircle2 className="w-3.5 h-3.5 text-kalvium-success" />
               </div>
@@ -356,6 +374,18 @@ function OrganizerDashboardContent() {
                             {ev.category}
                           </span>
                           {renderStatusBadge(ev.status)}
+                          {ev.isModified && (
+                            <span className="text-[10px] font-sans font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                              <RefreshCw size={10} />
+                              <span>Updated &amp; Verified</span>
+                            </span>
+                          )}
+                          {ev.modificationRequested && (
+                            <span className="text-[10px] font-sans font-bold bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                              <Clock size={10} />
+                              <span>Modification Pending Review</span>
+                            </span>
+                          )}
                           {ev.status === "APPROVED" && <CampusVerifiedBadge size="sm" />}
                         </div>
                         <h3 className="text-base font-bold text-kalvium-text dark:text-kalvium-dark-text mb-1 truncate">{ev.title}</h3>
@@ -365,7 +395,17 @@ function OrganizerDashboardContent() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                    <div className="flex items-center gap-2 self-end sm:self-center shrink-0 flex-wrap">
+                      {/* Modify Button */}
+                      <button
+                        onClick={() => handleOpenEdit(ev)}
+                        className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border transition shadow-soft-xs active:scale-95 flex items-center gap-1"
+                        title={ev.status === "APPROVED" ? "Modify event details & request manager verification" : "Edit pending draft"}
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-kalvium-coral" />
+                        <span>{ev.status === "APPROVED" ? "Modify Details" : "Edit Draft"}</span>
+                      </button>
+
                       {ev.status === "APPROVED" && (
                         <Link
                           href={`/events/${ev.id}`}
@@ -374,6 +414,7 @@ function OrganizerDashboardContent() {
                           Public Page →
                         </Link>
                       )}
+
                       {ev.deletionRequested ? (
                         <div className="flex items-center gap-1.5 animate-fade-in">
                           <button
@@ -428,6 +469,39 @@ function OrganizerDashboardContent() {
                     </div>
                   </div>
 
+                  {/* Modification Request Notice Banner */}
+                  {ev.modificationRequested && (
+                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-2 animate-fade-in">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="w-4 h-4 text-amber-600" />
+                          <span>Modification Request Pending Campus Manager Approval</span>
+                        </div>
+                        <button
+                          onClick={() => handleCancelModificationRequest(ev.id)}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-semibold text-kalvium-muted hover:text-kalvium-coral bg-white dark:bg-kalvium-dark-surface border border-kalvium-border transition active:scale-95"
+                        >
+                          Withdraw Request
+                        </button>
+                      </div>
+                      <p className="text-kalvium-text dark:text-kalvium-dark-text">
+                        <span className="font-semibold">Reason for Modification:</span> {ev.modificationReason || "Corrected event details"}
+                      </p>
+                      {Array.isArray(ev.changesSummary) && ev.changesSummary.length > 0 && (
+                        <div className="pt-2 border-t border-amber-500/20 space-y-1">
+                          <span className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 block">Proposed Corrections:</span>
+                          <div className="flex flex-wrap gap-2">
+                            {ev.changesSummary.map((c: any, i: number) => (
+                              <span key={i} className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-kalvium-dark-surface/80 text-[11px] border border-amber-500/20">
+                                <strong>{c.label}:</strong> <span className="line-through text-kalvium-muted">{c.oldValue}</span> → <span className="font-bold text-emerald-600">{c.newValue}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Deletion Request Notice Banner */}
                   {ev.deletionRequested && (
                     <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-1">
@@ -469,6 +543,20 @@ function OrganizerDashboardContent() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Edit Event Modal */}
+      {editModalEvent && (
+        <EditEventModal
+          isOpen={editModalOpen}
+          onClose={() => {
+            setEditModalOpen(false);
+            setEditModalEvent(null);
+          }}
+          event={editModalEvent}
+          userRole={user?.role}
+          onSuccess={fetchOrganizerData}
+        />
       )}
 
       {deleteRequestEvent && (

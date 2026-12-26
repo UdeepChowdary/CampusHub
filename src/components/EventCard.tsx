@@ -2,16 +2,25 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Calendar, Clock, MapPin, ArrowUpRight, Flame, Sparkles, Users, CheckCircle2 } from "lucide-react";
+import { Calendar, Clock, MapPin, ArrowUpRight, Flame, Sparkles, Users, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 import CampusVerifiedBadge from "./CampusVerifiedBadge";
 import TiltCard from "./TiltCard";
-import { isStartingSoon, getHumanCountdown, isEventPast } from "@/lib/time";
+import { isStartingSoon, getHumanCountdown, isEventPast, getEventDurationDays } from "@/lib/time";
+
+export interface ChangeItem {
+  field: string;
+  label: string;
+  oldValue: string;
+  newValue: string;
+}
 
 export interface EventCardData {
   id: string;
   title: string;
   summary: string;
   date: string;
+  endDate?: string | null;
+  isMultiDay?: boolean;
   startTime: string;
   endTime: string;
   venue: string;
@@ -31,6 +40,13 @@ export interface EventCardData {
     name: string;
     avatar?: string | null;
   };
+  // Modification & Correction fields
+  isModified?: boolean;
+  lastModifiedAt?: string;
+  modificationNote?: string;
+  recentChanges?: ChangeItem[];
+  modificationRequested?: boolean;
+  modificationReason?: string;
 }
 
 interface EventCardProps {
@@ -47,9 +63,13 @@ export default function EventCard({
   index = 0,
 }: EventCardProps) {
   const [imgError, setImgError] = useState(false);
-  const isPast = event.isPast ?? isEventPast(event.date, event.endTime, undefined, event.startTime);
-  const startingSoon = !isPast && isStartingSoon(event.date, event.startTime, undefined, event.endTime);
-  const countdownText = getHumanCountdown(event.date, event.startTime, undefined, event.endTime);
+  const isPast = event.isPast ?? isEventPast(event.date, event.endTime, undefined, event.startTime, event.endDate);
+  const startingSoon = !isPast && isStartingSoon(event.date, event.startTime, undefined, event.endTime, event.endDate);
+  const countdownText = getHumanCountdown(event.date, event.startTime, undefined, event.endTime, event.endDate);
+
+  const isModified = Boolean(event.isModified) || (Array.isArray(event.recentChanges) && event.recentChanges.length > 0);
+  const dateWasModified = event.recentChanges?.some((c) => c.field === "date" || c.field === "startTime" || c.field === "endTime");
+  const venueWasModified = event.recentChanges?.some((c) => c.field === "venue");
 
   return (
     <TiltCard maxTilt={3} className="h-full">
@@ -77,6 +97,19 @@ export default function EventCard({
               <span className="rounded-full bg-white/95 dark:bg-kalvium-dark-surface/95 px-3 py-0.5 text-[11px] font-medium text-kalvium-text dark:text-kalvium-dark-text backdrop-blur-sm border border-kalvium-border dark:border-kalvium-dark-border shadow-xs">
                 {event.category}
               </span>
+
+              {(event.isMultiDay || (event.endDate && event.endDate !== event.date)) && (
+                <span className="rounded-full bg-purple-600/90 dark:bg-purple-700/90 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs backdrop-blur-sm">
+                  {getEventDurationDays(event.date, event.endDate)} Days
+                </span>
+              )}
+
+              {isModified && (
+                <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-bold text-white flex items-center gap-1 shadow-xs animate-fade-in" title="Event details were corrected by administration">
+                  <RefreshCw size={11} className="shrink-0" />
+                  <span>{dateWasModified ? "Rescheduled" : venueWasModified ? "Venue Changed" : "Updated"}</span>
+                </span>
+              )}
 
               {isPast ? (
                 <span className="rounded-full bg-black/75 dark:bg-black/85 px-2.5 py-0.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm border border-white/20 flex items-center gap-1 shadow-xs">
@@ -120,11 +153,16 @@ export default function EventCard({
                 </Link>
               )}
 
-              {/* Metadata */}
+              {/* Metadata with Correction Badges */}
               <div className="space-y-1.5 mb-3 text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
                 <div className="flex items-center gap-2 font-medium text-kalvium-text dark:text-kalvium-dark-text">
                   <Calendar size={13} className={isPast ? "text-kalvium-muted shrink-0" : "text-kalvium-coral shrink-0"} aria-hidden="true" />
                   <span className={isPast ? "text-kalvium-muted font-normal" : ""}>{countdownText}</span>
+                  {dateWasModified && (
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                      Corrected Date
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <Clock size={13} className="text-kalvium-muted shrink-0" aria-hidden="true" />
@@ -133,6 +171,11 @@ export default function EventCard({
                 <div className="flex items-center gap-2">
                   <MapPin size={13} className="text-kalvium-muted shrink-0" aria-hidden="true" />
                   <span className="truncate">{event.venue}</span>
+                  {venueWasModified && (
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 shrink-0">
+                      New Venue
+                    </span>
+                  )}
                 </div>
                 {((event.enrolledCount !== undefined && event.enrolledCount > 0) || event.isEnrolled) && (
                   <div className="flex items-center gap-2 pt-0.5">

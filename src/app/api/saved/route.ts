@@ -60,11 +60,11 @@ export async function GET(req: NextRequest) {
     const clashingEventIds = new Set<string>();
 
     for (let i = 0; i < events.length; i++) {
-      const isPastA = isEventPast(events[i].date, events[i].endTime, now, events[i].startTime);
+      const isPastA = isEventPast(events[i].date, events[i].endTime, now, events[i].startTime, events[i].endDate);
       if (isPastA) continue; // Don't flag clashes for historical past events
 
       for (let j = i + 1; j < events.length; j++) {
-        const isPastB = isEventPast(events[j].date, events[j].endTime, now, events[j].startTime);
+        const isPastB = isEventPast(events[j].date, events[j].endTime, now, events[j].startTime, events[j].endDate);
         if (isPastB) continue;
 
         const clash = checkTwoEventsClash(events[i], events[j]);
@@ -85,10 +85,10 @@ export async function GET(req: NextRequest) {
 
     // Enrich each event with calculated state
     const enrichedEvents = events.map((event) => {
-      const isPast = isEventPast(event.date, event.endTime, now, event.startTime);
-      const startingSoon = !isPast && isStartingSoon(event.date, event.startTime, now, event.endTime);
-      const dateCategory = isPast ? "PAST" : getEventDateCategory(event.date, now, event.endTime, event.startTime);
-      const countdown = getHumanCountdown(event.date, event.startTime, now, event.endTime);
+      const isPast = isEventPast(event.date, event.endTime, now, event.startTime, event.endDate);
+      const startingSoon = !isPast && isStartingSoon(event.date, event.startTime, now, event.endTime, event.endDate);
+      const dateCategory = isPast ? "PAST" : getEventDateCategory(event.date, now, event.endTime, event.startTime, event.endDate);
+      const countdown = getHumanCountdown(event.date, event.startTime, now, event.endTime, event.endDate);
       const hasClash = !isPast && clashingEventIds.has(event.id);
 
       // Find specific conflicting event if any

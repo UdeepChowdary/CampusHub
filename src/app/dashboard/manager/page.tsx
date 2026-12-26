@@ -34,6 +34,7 @@ import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
 import dynamic from "next/dynamic";
 const DeclineReasonModal = dynamic(() => import("@/components/DeclineReasonModal"), { ssr: false });
 const EventAttendeesModal = dynamic(() => import("@/components/EventAttendeesModal"), { ssr: false });
+const EditEventModal = dynamic(() => import("@/components/EditEventModal"), { ssr: false });
 import { useAuth } from "@/context/AuthContext";
 import { auth as firebaseClientAuth } from "@/lib/firebase/client";
 import { ConfidenceLevel } from "@/lib/poster-shared";
@@ -52,11 +53,18 @@ export default function CampusManagerVerificationQueue() {
   // Attendee Roster Modal state
   const [attendeesEvent, setAttendeesEvent] = useState<{ id: string; title: string; date?: string; venue?: string } | null>(null);
 
+  // Edit Event Modal state (Campus Manager direct edits)
+  const [editModalEvent, setEditModalEvent] = useState<any | null>(null);
+
+  // Modification request review state
+  const [modReviewingId, setModReviewingId] = useState<string | null>(null);
+  const [modReviewNotes, setModReviewNotes] = useState<Record<string, string>>({});
+
   // Deletion confirm state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Tab state: single unified workspace
-  const [activeTab, setActiveTab] = useState<"PENDING" | "APPROVED" | "DECLINED" | "ACHIEVEMENTS">("PENDING");
+  const [activeTab, setActiveTab] = useState<"PENDING" | "MODIFICATIONS" | "APPROVED" | "DECLINED" | "ACHIEVEMENTS">("PENDING");
   const [history, setHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
@@ -161,6 +169,52 @@ export default function CampusManagerVerificationQueue() {
     }
   };
 
+  const handleReviewModification = async (eventId: string, action: "APPROVE" | "REJECT") => {
+    setModReviewingId(eventId);
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      try {
+        const idToken = await firebaseClientAuth.currentUser?.getIdToken();
+        if (idToken) headers["Authorization"] = `Bearer ${idToken}`;
+      } catch {}
+
+      const res = await fetch("/api/manager/modifications", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          eventId,
+          action,
+          reviewNotes: modReviewNotes[eventId] || "",
+        }),
+      });
+
+      if (res.ok) {
+        if (action === "APPROVE") {
+          confetti({
+            particleCount: 70,
+            spread: 60,
+            origin: { y: 0.6 },
+            colors: ["#D44A32", "#B8823C", "#387050"],
+          });
+          setSuccessToast("✓ Modification request approved! Updated details are now published to students.");
+        } else {
+          setSuccessToast("Modification request declined. Current live event details remain unchanged.");
+        }
+        setTimeout(() => setSuccessToast(null), 5000);
+        fetchPendingQueue();
+        fetchHistory();
+      } else {
+        const err = await res.json();
+        alert(err.error || "Failed to process modification review.");
+      }
+    } catch (e) {
+      console.error(e);
+      alert("Network error processing modification review.");
+    } finally {
+      setModReviewingId(null);
+    }
+  };
+
   const fetchPendingQueue = async () => {
     if (!user) return;
     setLoading(true);
@@ -247,6 +301,8 @@ export default function CampusManagerVerificationQueue() {
     setEditableFields({
       title: event.title,
       date: event.date,
+      endDate: event.endDate || event.date || "",
+      isMultiDay: Boolean(event.isMultiDay || (event.endDate && event.endDate !== event.date)),
       startTime: event.startTime,
       endTime: event.endTime,
       venue: event.venue,
@@ -375,8 +431,10 @@ export default function CampusManagerVerificationQueue() {
     );
   }
 
-  const stats = data?.stats || { pending: 0, approved: 0, declined: 0, total: 0 };
+  const stats = data?.stats || { pending: 0, approved: 0, declined: 0, total: 0, modificationRequests: 0 };
   const pendingEvents = data?.pendingEvents || [];
+  const modRequests = data?.modificationRequests || [];
+  const modCount = modRequests.length || stats.modificationRequests || 0;
 
   const filteredAchievements = achievements.filter((item) => {
     if (achievementSearch.trim()) {
@@ -442,7 +500,7 @@ export default function CampusManagerVerificationQueue() {
             {getTimeGreeting()}, {user?.name || "Campus Manager"}
           </h1>
           <p className="text-xs sm:text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-1 max-w-xl">
-            Authenticate event legitimacy against original posters, manage verification queues, and certify approved campus events.
+            Authenticate event legitimacy, manage modification requests for approved events, certify campus submissions, and directly update event details.
           </p>
         </div>
 
@@ -477,6 +535,33 @@ export default function CampusManagerVerificationQueue() {
           <span>{successToast}</span>
           <button onClick={() => setSuccessToast(null)} className="text-kalvium-success hover:opacity-75 active:scale-90 transition-transform">
             ✕
+          </button>
+        </div>
+      )}
+
+      {/* Organizer Modification Requests Notification Banner (Quick Action) */}
+      {modCount > 0 && activeTab !== "MODIFICATIONS" && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-4 animate-slide-down">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-400 shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-amber-900 dark:text-amber-300">
+                {modCount} Event Modification Request{modCount > 1 ? "s" : ""} Pending Review
+              </p>
+              <p className="text-amber-800/80 dark:text-amber-400/80">
+                Organizers have requested corrections for approved events. Students are seeing current live details until you approve.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("MODIFICATIONS")}
+            className="px-4 py-2 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition active:scale-95 shrink-0 flex items-center gap-1.5"
+          >
+            <span>Review Requests ({modCount})</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -564,7 +649,8 @@ export default function CampusManagerVerificationQueue() {
       )}
 
       {/* Status Metrics Strip acting as Interactive Tabs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-8">
+        {/* TAB 1: PENDING */}
         <button
           type="button"
           onClick={() => setActiveTab("PENDING")}
@@ -586,6 +672,37 @@ export default function CampusManagerVerificationQueue() {
           <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">In manager review queue</p>
         </button>
 
+        {/* TAB 2: MODIFICATIONS */}
+        <button
+          type="button"
+          onClick={() => setActiveTab("MODIFICATIONS")}
+          className={`p-5 rounded-2xl border text-left transition-all duration-200 active:scale-[0.99] ${
+            activeTab === "MODIFICATIONS"
+              ? "bg-white dark:bg-kalvium-dark-surface border-amber-500 dark:border-amber-500 shadow-soft-sm ring-1 ring-amber-500/25"
+              : modCount > 0
+              ? "bg-amber-500/10 border-amber-500/40 hover:border-amber-500"
+              : "bg-white/80 dark:bg-kalvium-dark-surface/80 border-kalvium-border dark:border-kalvium-dark-border hover:border-amber-500/50 hover:bg-white dark:hover:bg-kalvium-dark-surface shadow-soft-xs"
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-sans text-kalvium-muted dark:text-kalvium-dark-muted uppercase tracking-wider font-bold block mb-1">
+              Modification Requests
+            </span>
+            {modCount > 0 ? (
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-kalvium-muted" />
+            )}
+          </div>
+          <p className="text-2xl sm:text-3xl font-sans font-bold text-kalvium-text dark:text-kalvium-dark-text mt-1">
+            {modCount.toString().padStart(2, "0")}
+          </p>
+          <p className={`text-[11px] mt-0.5 ${modCount > 0 ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-kalvium-muted dark:text-kalvium-dark-muted"}`}>
+            {modCount > 0 ? "Corrections awaiting review" : "No pending requests"}
+          </p>
+        </button>
+
+        {/* TAB 3: APPROVED */}
         <button
           type="button"
           onClick={() => {
@@ -610,6 +727,7 @@ export default function CampusManagerVerificationQueue() {
           <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">Approved & live on calendar</p>
         </button>
 
+        {/* TAB 4: DECLINED */}
         <button
           type="button"
           onClick={() => {
@@ -634,6 +752,7 @@ export default function CampusManagerVerificationQueue() {
           <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">Declined with feedback log</p>
         </button>
 
+        {/* TAB 5: ACHIEVEMENTS */}
         <button
           type="button"
           onClick={() => {
@@ -686,6 +805,14 @@ export default function CampusManagerVerificationQueue() {
                 >
                   View Public Events
                 </Link>
+                {modCount > 0 && (
+                  <button
+                    onClick={() => setActiveTab("MODIFICATIONS")}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition shadow-soft-xs"
+                  >
+                    <span>Review Modifications ({modCount}) →</span>
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setActiveTab("APPROVED");
@@ -754,7 +881,7 @@ export default function CampusManagerVerificationQueue() {
                             </div>
                             <h4 className="text-sm font-bold text-kalvium-text dark:text-kalvium-dark-text truncate">{entry.event?.title}</h4>
                             <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                              {entry.event?.date} • {entry.event?.venue}
+                              {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
                             </p>
                           </div>
                         </div>
@@ -764,6 +891,17 @@ export default function CampusManagerVerificationQueue() {
                             Verified by {entry.manager?.name || "Manager"}
                           </span>
                           <div className="flex items-center gap-2 flex-wrap">
+                            {entry.event && (
+                              <button
+                                type="button"
+                                onClick={() => setEditModalEvent(entry.event)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface transition shadow-soft-xs active:scale-95"
+                                title="Directly edit event details as Campus Manager"
+                              >
+                                <Edit3 className="w-3 h-3 text-kalvium-coral" />
+                                <span>Direct Edit</span>
+                              </button>
+                            )}
                             {entry.event?.id && (
                               <button
                                 type="button"
@@ -875,7 +1013,12 @@ export default function CampusManagerVerificationQueue() {
                           {event.title}
                         </h4>
                         <div className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted space-y-0.5">
-                          <p>{event.date} • {event.startTime}</p>
+                          <p>
+                            {event.endDate && event.endDate !== event.date
+                              ? `${event.date} to ${event.endDate}`
+                              : event.date}{" "}
+                            • {event.startTime}
+                          </p>
                           <p className="truncate text-kalvium-ink/80 dark:text-kalvium-dark-ink/80 font-medium">
                             By {event.organizerName || event.organizer?.name}
                           </p>
@@ -1008,22 +1151,80 @@ export default function CampusManagerVerificationQueue() {
                     {/* Field 2: Date */}
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">Date</span>
+                        <span className="font-semibold text-kalvium-ink dark:text-kalvium-dark-ink">
+                          {selectedEvent.isMultiDay || (selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date) ? "Date (Multi-Day Span)" : "Date"}
+                        </span>
                         {renderConfidenceBadge(confidenceMap.date)}
                       </div>
                       {isEditing ? (
-                        <input
-                          type="date"
-                          value={editableFields.date}
-                          onChange={(e) =>
-                            setEditableFields({ ...editableFields, date: e.target.value })
-                          }
-                          className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
-                        />
+                        <div className="space-y-2">
+                          <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-kalvium-ink dark:text-kalvium-dark-ink">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(editableFields.isMultiDay)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setEditableFields({
+                                  ...editableFields,
+                                  isMultiDay: checked,
+                                  endDate: checked ? (editableFields.endDate || editableFields.date) : editableFields.date,
+                                });
+                              }}
+                              className="rounded border-kalvium-border text-kalvium-coral focus:ring-kalvium-coral h-3.5 w-3.5"
+                            />
+                            <span>Multi-Day Event</span>
+                          </label>
+
+                          {editableFields.isMultiDay ? (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-kalvium-muted block mb-0.5">Start Date</label>
+                                <input
+                                  type="date"
+                                  value={editableFields.date}
+                                  onChange={(e) =>
+                                    setEditableFields({ ...editableFields, date: e.target.value })
+                                  }
+                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] uppercase font-bold text-kalvium-muted block mb-0.5">End Date</label>
+                                <input
+                                  type="date"
+                                  min={editableFields.date}
+                                  value={editableFields.endDate || editableFields.date}
+                                  onChange={(e) =>
+                                    setEditableFields({ ...editableFields, endDate: e.target.value })
+                                  }
+                                  className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-2.5 py-1.5 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <input
+                              type="date"
+                              value={editableFields.date}
+                              onChange={(e) =>
+                                setEditableFields({ ...editableFields, date: e.target.value, endDate: e.target.value })
+                              }
+                              className="w-full bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-coral/50 rounded-xl px-3 py-2 text-xs text-kalvium-ink dark:text-kalvium-dark-ink focus:outline-none"
+                            />
+                          )}
+                        </div>
                       ) : (
-                        <p className="p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-ink dark:text-kalvium-dark-ink">
-                          {selectedEvent.date}
-                        </p>
+                        <div className="p-2.5 rounded-xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs font-medium text-kalvium-ink dark:text-kalvium-dark-ink flex items-center justify-between">
+                          <span>
+                            {selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date
+                              ? `${selectedEvent.date} to ${selectedEvent.endDate}`
+                              : selectedEvent.date}
+                          </span>
+                          {(selectedEvent.isMultiDay || (selectedEvent.endDate && selectedEvent.endDate !== selectedEvent.date)) && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+                              Multi-Day
+                            </span>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -1223,7 +1424,269 @@ export default function CampusManagerVerificationQueue() {
             )}
           </div>
         </div>
-      )) : activeTab === "APPROVED" ? (
+      )) : activeTab === "MODIFICATIONS" ? (
+        /* TAB 2: ORGANIZER MODIFICATION REQUESTS REVIEW QUEUE */
+        <div className="space-y-6 animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                  Organizer Modification Requests
+                </span>
+              </div>
+              <h2 className="text-xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight">
+                Review Event Detail Corrections ({modCount})
+              </h2>
+              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
+                Organizers have requested corrections for already approved events. Review the proposed diffs and verify before updating the public calendar.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={fetchPendingQueue}
+                disabled={loading}
+                className="px-3.5 py-1.5 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-white dark:bg-kalvium-dark-surface hover:bg-kalvium-surface-alt text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5 shadow-soft-xs"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-kalvium-coral" : ""}`} />
+                <span>Refresh Queue</span>
+              </button>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="py-20 text-center text-kalvium-muted dark:text-kalvium-dark-muted text-sm">
+              Loading modification requests...
+            </div>
+          ) : modRequests.length === 0 ? (
+            <div className="p-12 text-center bg-white dark:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border rounded-3xl max-w-xl mx-auto shadow-soft-xs">
+              <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-3">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-bold text-kalvium-ink dark:text-kalvium-dark-ink mb-1">
+                No Pending Modification Requests
+              </h3>
+              <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted max-w-md mx-auto mb-4">
+                All approved campus events have verified details. When an organizer requests an update to an event date, time, venue, or details, it will appear here for side-by-side review.
+              </p>
+              <button
+                onClick={() => {
+                  setActiveTab("APPROVED");
+                  fetchHistory();
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt text-xs font-bold text-kalvium-text hover:border-kalvium-coral transition"
+              >
+                <span>Browse Approved Events →</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {modRequests.map((reqEvent: any) => {
+                const isReviewing = modReviewingId === reqEvent.id;
+                return (
+                  <div
+                    key={reqEvent.id}
+                    className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-kalvium-dark-surface border border-amber-500/30 shadow-soft-sm hover:shadow-soft-md transition-all space-y-4"
+                  >
+                    {/* Top Row: Event summary & badge */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="flex items-start gap-4 min-w-0">
+                        <img
+                          src={reqEvent.posterUrl || "/images/placeholder.svg"}
+                          alt={reqEvent.title}
+                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt shrink-0 border border-kalvium-border dark:border-kalvium-dark-border"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-kalvium-coral bg-kalvium-coral/10 border border-kalvium-coral/20 px-2.5 py-0.5 rounded-full">
+                              {reqEvent.category}
+                            </span>
+                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                              Modification Pending Manager Approval
+                            </span>
+                          </div>
+
+                          <Link href={`/events/${reqEvent.id}`} target="_blank">
+                            <h3 className="text-base sm:text-lg font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral transition-colors">
+                              {reqEvent.title}
+                            </h3>
+                          </Link>
+
+                          <div className="flex items-center gap-3 text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-1 flex-wrap">
+                            <span className="flex items-center gap-1">
+                              <Calendar className="w-3.5 h-3.5 text-kalvium-coral" />
+                              Current Live Date: {reqEvent.endDate && reqEvent.endDate !== reqEvent.date ? `${reqEvent.date} to ${reqEvent.endDate}` : reqEvent.date}
+                            </span>
+                            <span>•</span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-kalvium-coral" />
+                              Current Venue: {reqEvent.venue}
+                            </span>
+                          </div>
+
+                          <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
+                            Requested by:{" "}
+                            <span className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">
+                              {reqEvent.modificationRequestedBy?.name || reqEvent.organizerName || "Organizer"}
+                            </span>
+                            {reqEvent.modificationRequestedBy?.email ? ` (${reqEvent.modificationRequestedBy.email})` : ""}
+                            {reqEvent.modificationRequestedAt && (
+                              <span> • {new Date(reqEvent.modificationRequestedAt).toLocaleString()}</span>
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 self-start sm:self-center shrink-0 flex-wrap">
+                        <Link
+                          href={`/events/${reqEvent.id}`}
+                          target="_blank"
+                          className="px-3.5 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/50 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5"
+                        >
+                          <span>View Live</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </Link>
+
+                        <button
+                          type="button"
+                          onClick={() => setEditModalEvent(reqEvent)}
+                          className="px-3.5 py-2 rounded-full border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral bg-white dark:bg-kalvium-dark-surface text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text transition flex items-center gap-1.5 shadow-soft-xs"
+                          title="Directly edit any field as Campus Manager"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-kalvium-coral" />
+                          <span>Direct Edit</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Organizer's Reason Banner */}
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs">
+                      <span className="font-bold text-amber-900 dark:text-amber-300">
+                        Reason for modification:
+                      </span>{" "}
+                      <span className="text-amber-950 dark:text-amber-100 italic">
+                        "{reqEvent.modificationReason || "Details correction requested"}"
+                      </span>
+                    </div>
+
+                    {/* Proposed Changes Diff Table */}
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted">
+                        Proposed Field Updates (Comparison)
+                      </h4>
+                      {reqEvent.proposedChanges?.posterUrl && reqEvent.proposedChanges.posterUrl !== reqEvent.posterUrl && (
+                        <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 space-y-2.5 mb-3">
+                          <span className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                            <span>Poster Image Replacement Proposed</span>
+                          </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-bold text-kalvium-muted uppercase tracking-wider block">
+                                Current Live Poster
+                              </span>
+                              <div className="rounded-xl overflow-hidden border border-kalvium-border dark:border-kalvium-dark-border bg-black/5 dark:bg-white/5 h-44">
+                                <img
+                                  src={reqEvent.posterUrl || "/images/placeholder.svg"}
+                                  alt="Current Live Poster"
+                                  className="w-full h-full object-contain"
+                                />
+                              </div>
+                            </div>
+                            <div className="space-y-1">
+                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
+                                Proposed Replacement Poster
+                              </span>
+                              <div className="rounded-xl overflow-hidden border-2 border-emerald-500/60 bg-black/5 dark:bg-white/5 h-44 shadow-soft-xs">
+                                <img
+                                  src={reqEvent.proposedChanges.posterUrl}
+                                  alt="Proposed Replacement Poster"
+                                  className="w-full h-full object-contain"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {reqEvent.changesSummary && reqEvent.changesSummary.length > 0 ? (
+                        <div className="overflow-x-auto rounded-2xl border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt/60 dark:bg-kalvium-dark-surface-alt/40 p-3">
+                          <table className="w-full text-left text-xs">
+                            <thead>
+                              <tr className="text-[10px] uppercase font-bold text-kalvium-muted border-b border-kalvium-border dark:border-kalvium-dark-border">
+                                <th className="pb-2 pl-2">Field</th>
+                                <th className="pb-2">Original (Live to Students)</th>
+                                <th className="pb-2">Proposed Update</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-kalvium-border/40 dark:divide-kalvium-dark-border/40">
+                              {reqEvent.changesSummary.map((diff: any, i: number) => (
+                                <tr key={i} className="hover:bg-black/5 dark:hover:bg-white/5">
+                                  <td className="py-2.5 pl-2 font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                                    {diff.label || diff.field}
+                                  </td>
+                                  <td className="py-2.5 text-rose-600 dark:text-rose-400 font-mono text-[11px] line-through">
+                                    {String(diff.oldValue ?? "—")}
+                                  </td>
+                                  <td className="py-2.5 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] font-bold">
+                                    {String(diff.newValue ?? "—")}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-kalvium-surface-alt text-xs text-kalvium-muted">
+                          No specific field diff recorded.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Review Feedback note input + Action Buttons */}
+                    <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <input
+                        type="text"
+                        placeholder="Optional review note or rationale for approval/decline..."
+                        value={modReviewNotes[reqEvent.id] || ""}
+                        onChange={(e) =>
+                          setModReviewNotes({
+                            ...modReviewNotes,
+                            [reqEvent.id]: e.target.value,
+                          })
+                        }
+                        className="w-full sm:max-w-md px-3.5 py-2 rounded-xl text-xs bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-kalvium-text dark:text-kalvium-dark-text focus:outline-none focus:border-kalvium-coral"
+                      />
+
+                      <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-center">
+                        <button
+                          type="button"
+                          disabled={isReviewing}
+                          onClick={() => handleReviewModification(reqEvent.id, "REJECT")}
+                          className="px-4 py-2 rounded-full border border-kalvium-coral/30 bg-kalvium-coral/10 hover:bg-kalvium-coral hover:text-white text-xs font-bold text-kalvium-coral transition active:scale-95 disabled:opacity-50"
+                        >
+                          Decline Modification
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isReviewing}
+                          onClick={() => handleReviewModification(reqEvent.id, "APPROVE")}
+                          className="px-5 py-2 rounded-full bg-kalvium-success hover:opacity-90 text-white text-xs font-bold shadow-sm transition active:scale-95 flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{isReviewing ? "Publishing..." : "Approve & Publish Updates"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : activeTab === "APPROVED" ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-sans uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted font-bold">
@@ -1258,6 +1721,11 @@ export default function CampusManagerVerificationQueue() {
                             <CheckCircle2 className="w-3 h-3" />
                             Approved & Certified
                           </span>
+                          {entry.event?.isModified && (
+                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                              🔄 Updated & Verified
+                            </span>
+                          )}
                           {(entry.event?.submitterRole === "STUDENT" || entry.event?.organizer?.role === "STUDENT") && (
                             <span className="text-[10px] font-sans uppercase tracking-wider font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 px-2 py-0.5 rounded-full">
                               🎓 Student
@@ -1269,7 +1737,7 @@ export default function CampusManagerVerificationQueue() {
                         </div>
                         <h4 className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink truncate">{entry.event?.title}</h4>
                         <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                          {entry.event?.date} • {entry.event?.venue}
+                          {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
                         </p>
                       </div>
                     </div>
@@ -1284,6 +1752,17 @@ export default function CampusManagerVerificationQueue() {
                         </span>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap mt-1">
+                        {entry.event && (
+                          <button
+                            type="button"
+                            onClick={() => setEditModalEvent(entry.event)}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral px-3 py-1 rounded-full border border-kalvium-border dark:border-kalvium-dark-border bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface transition shadow-soft-xs active:scale-95"
+                            title="Directly edit event details as Campus Manager"
+                          >
+                            <Edit3 className="w-3 h-3 text-kalvium-coral" />
+                            <span>Direct Edit</span>
+                          </button>
+                        )}
                         {entry.event?.id && (
                           <button
                             type="button"
@@ -1362,7 +1841,7 @@ export default function CampusManagerVerificationQueue() {
                           </div>
                           <h4 className="text-sm font-bold text-kalvium-ink dark:text-kalvium-dark-ink truncate">{entry.event?.title}</h4>
                           <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-0.5">
-                            {entry.event?.date} • {entry.event?.venue}
+                            {entry.event?.endDate && entry.event.endDate !== entry.event.date ? `${entry.event.date} to ${entry.event.endDate}` : entry.event?.date} • {entry.event?.venue}
                           </p>
                         </div>
                       </div>
@@ -1548,140 +2027,76 @@ export default function CampusManagerVerificationQueue() {
                       </div>
 
                       <span className="text-[10px] text-kalvium-muted shrink-0 font-medium bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt px-2.5 py-1 rounded-full border border-kalvium-border">
-                        {item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : "Verified"}
+                        {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "Recent"}
                       </span>
                     </div>
 
-                    {/* Event Pill */}
-                    <div className="p-3 rounded-2xl bg-kalvium-surface-alt/70 dark:bg-kalvium-dark-surface-alt/40 border border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-kalvium-coral block mb-0.5">
-                          Event
-                        </span>
-                        <h5 className="text-xs font-bold text-kalvium-text dark:text-kalvium-dark-text truncate">
-                          {item.eventTitle}
-                        </h5>
-                        <p className="text-[11px] text-kalvium-muted truncate">
-                          {item.eventDate} {item.eventVenue ? `• ${item.eventVenue}` : ""}
-                        </p>
+                    {/* Event & Certificate Type */}
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {renderCertificateBadge(item.certificateType, item.hasWonPrize, item.awardTitle)}
+                        {item.isTeamEvent && (
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-kalvium-surface-alt text-kalvium-text border border-kalvium-border flex items-center gap-1">
+                            <Users size={12} />
+                            {item.teamName || "Team"}
+                          </span>
+                        )}
                       </div>
-                      <Link
-                        href={`/events/${item.eventId}`}
-                        target="_blank"
-                        className="p-1.5 rounded-xl bg-white dark:bg-kalvium-dark-surface border border-kalvium-border hover:border-kalvium-coral text-kalvium-muted hover:text-kalvium-coral transition shrink-0"
-                        title="View Event Details"
-                      >
-                        <ExternalLink size={13} />
-                      </Link>
-                    </div>
-
-                    {/* Certificate & Award Level */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {renderCertificateBadge(item.certificateType, item.hasWonPrize, item.awardTitle)}
-                      {item.isTeamEvent && (
-                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 flex items-center gap-1">
-                          <Users size={12} /> Team Entry
-                        </span>
+                      <h3 className="text-sm font-bold text-kalvium-text dark:text-kalvium-dark-text">
+                        {item.eventTitle || "Campus Event"}
+                      </h3>
+                      {(item.eventDate || item.eventVenue) && (
+                        <p className="text-xs text-kalvium-muted flex items-center gap-2">
+                          {item.eventDate && <span>📅 {item.eventDate}</span>}
+                          {item.eventVenue && <span>📍 {item.eventVenue}</span>}
+                        </p>
                       )}
                     </div>
 
-                    {/* Award Title / Trophy Details */}
-                    {item.hasWonPrize && item.awardTitle && (
-                      <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                          <Trophy size={11} /> Award Title / Distinction
-                        </span>
-                        <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                          {item.awardTitle}
-                        </p>
-                      </div>
-                    )}
-
-                    {/* Award Trophy Photo Preview */}
-                    {item.awardPhotoUrl && (
-                      <div className="space-y-1">
+                    {/* Team Members */}
+                    {item.isTeamEvent && item.teammates && item.teammates.length > 0 && (
+                      <div className="p-2.5 rounded-2xl bg-kalvium-surface-alt/80 dark:bg-kalvium-dark-surface-alt/60 border border-kalvium-border text-xs space-y-1">
                         <span className="text-[10px] uppercase font-bold text-kalvium-muted tracking-wider block">
-                          Trophy / Podium Photo
+                          Squad Members
                         </span>
-                        <div
-                          onClick={() =>
-                            setPreviewMedia({
-                              url: item.awardPhotoUrl,
-                              title: `${item.userName} — ${item.awardTitle || "Award Trophy"}`,
-                              isPdf: false,
-                            })
-                          }
-                          className="relative h-32 rounded-2xl overflow-hidden border border-kalvium-border bg-kalvium-surface-alt group cursor-pointer shadow-soft-xs"
-                        >
-                          <img
-                            src={item.awardPhotoUrl}
-                            alt="Award Trophy"
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                            <Maximize2 size={14} /> Click to Enlarge
-                          </div>
+                        <div className="flex flex-wrap gap-1">
+                          {item.teammates.map((m: any, i: number) => (
+                            <span
+                              key={i}
+                              className="px-2 py-0.5 rounded-lg bg-white dark:bg-kalvium-dark-surface text-[11px] border border-kalvium-border text-kalvium-text"
+                            >
+                              {m.name} {m.role ? `(${m.role})` : ""}
+                            </span>
+                          ))}
                         </div>
                       </div>
                     )}
 
-                    {/* Team & Teammates Details */}
-                    {item.isTeamEvent && (
-                      <div className="p-3 rounded-2xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border text-xs space-y-2">
-                        {item.teamName && (
-                          <p className="font-bold text-kalvium-text dark:text-kalvium-dark-text flex items-center gap-1.5">
-                            <Users size={13} className="text-kalvium-coral" />
-                            <span>Team / Squad: {item.teamName}</span>
+                    {/* Student Notes / Project info */}
+                    {(item.projectTitle || item.notes) && (
+                      <div className="text-xs text-kalvium-muted space-y-0.5 bg-kalvium-surface-alt/40 p-2.5 rounded-2xl border border-kalvium-border/60">
+                        {item.projectTitle && (
+                          <p className="font-semibold text-kalvium-text">
+                            Entry: {item.projectTitle}
                           </p>
                         )}
-                        {Array.isArray(item.teammates) && item.teammates.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {item.teammates.map((t: any, idx: number) => (
-                              <span
-                                key={idx}
-                                className="px-2 py-0.5 rounded-lg bg-white dark:bg-kalvium-dark-surface text-[11px] font-medium border border-kalvium-border text-kalvium-muted"
-                              >
-                                {t.name}{t.role ? ` (${t.role})` : ""}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {item.projectUrl && (
-                          <div className="pt-1">
-                            <a
-                              href={item.projectUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-kalvium-coral hover:underline"
-                            >
-                              <span>Demo / Routine Link: {item.projectTitle || item.projectUrl}</span>
-                              <ExternalLink size={11} />
-                            </a>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Student Reflection Notes */}
-                    {item.notes && (
-                      <div className="p-3 rounded-2xl bg-kalvium-surface-alt/50 dark:bg-kalvium-dark-surface-alt/30 border border-kalvium-border text-xs text-kalvium-muted italic">
-                        "{item.notes}"
+                        {item.notes && <p className="italic">"{item.notes}"</p>}
                       </div>
                     )}
                   </div>
 
-                  {/* Card Footer: Document Inspection Button */}
+                  {/* Document & Event Links */}
                   <div className="pt-3 border-t border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between gap-2">
                     {item.certificateUrl ? (
-                      item.certificateUrl.includes("pdf") ? (
+                      item.certificateUrl.toLowerCase().includes(".pdf") ? (
                         <a
                           href={item.certificateUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral text-xs font-bold hover:bg-kalvium-coral hover:text-white transition active:scale-95 border border-kalvium-coral/30"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-kalvium-coral hover:underline"
                         >
-                          <FileText size={13} />
-                          <span>View Certificate (PDF) ↗</span>
+                          <FileText size={14} />
+                          <span>View PDF Certificate ↗</span>
                         </a>
                       ) : (
                         <button
@@ -1689,14 +2104,14 @@ export default function CampusManagerVerificationQueue() {
                           onClick={() =>
                             setPreviewMedia({
                               url: item.certificateUrl,
-                              title: `${item.userName} — Certificate Document`,
+                              title: `${item.userName} — ${item.awardTitle || item.certificateType || "Certificate"}`,
                               isPdf: false,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-kalvium-coral-tint dark:bg-kalvium-dark-coral-tint text-kalvium-coral text-xs font-bold hover:bg-kalvium-coral hover:text-white transition active:scale-95 border border-kalvium-coral/30"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-kalvium-coral hover:underline"
                         >
-                          <ImageIcon size={13} />
-                          <span>Inspect Certificate</span>
+                          <ImageIcon size={14} />
+                          <span>View Image Certificate</span>
                         </button>
                       )
                     ) : (
@@ -1740,6 +2155,22 @@ export default function CampusManagerVerificationQueue() {
           eventTitle={attendeesEvent.title}
           eventDate={attendeesEvent.date}
           eventVenue={attendeesEvent.venue}
+        />
+      )}
+
+      {/* Edit Event Modal (Manager Direct Edit) */}
+      {editModalEvent && (
+        <EditEventModal
+          isOpen={Boolean(editModalEvent)}
+          onClose={() => setEditModalEvent(null)}
+          event={editModalEvent}
+          userRole="CAMPUS_MANAGER"
+          onSuccess={() => {
+            setSuccessToast("Event details updated directly by Campus Manager!");
+            setTimeout(() => setSuccessToast(null), 4000);
+            fetchPendingQueue();
+            fetchHistory();
+          }}
         />
       )}
 

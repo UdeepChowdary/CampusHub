@@ -86,6 +86,8 @@ export default function CreateEventStudio({ onComplete }: CreateEventStudioProps
   const [formData, setFormData] = useState({
     title: "",
     date: "",
+    endDate: "",
+    isMultiDay: false,
     startTime: "",
     endTime: "",
     venue: "",
@@ -418,6 +420,8 @@ export default function CreateEventStudio({ onComplete }: CreateEventStudioProps
       setFormData({
         title: extracted.title === "Not specified" ? "" : (extracted.title || ""),
         date: extracted.date === "Not specified" ? "" : (extracted.date || ""),
+        endDate: extracted.endDate && extracted.endDate !== "Not specified" ? extracted.endDate : "",
+        isMultiDay: Boolean(extracted.isMultiDay || (extracted.endDate && extracted.endDate !== "Not specified" && extracted.endDate !== extracted.date)),
         startTime: extracted.startTime === "Not specified" ? "" : (extracted.startTime || ""),
         endTime: extracted.endTime === "Not specified" ? "" : (extracted.endTime || ""),
         venue: extracted.venue === "Not specified" ? "" : (extracted.venue || ""),
@@ -1032,7 +1036,7 @@ export default function CreateEventStudio({ onComplete }: CreateEventStudioProps
                   setPosterPreview(null);
                   setPosterFile(null);
                   setFormData({
-                    title: "", date: "", startTime: "", endTime: "", venue: "",
+                    title: "", date: "", endDate: "", isMultiDay: false, startTime: "", endTime: "", venue: "",
                     organizerName: user?.name || "", category: "Workshop",
                     summary: "", description: "", tags: "",
                     registrationUrl: "", contactInfo: user?.email || "",

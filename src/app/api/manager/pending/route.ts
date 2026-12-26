@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
 
     const eventsRef = adminDb.collection("events");
 
-    // ✅ Run all 4 count queries IN PARALLEL — no sequential waiting
+    // Run count queries & special request queues in parallel
     const [
       pendingCountSnap,
       approvedCountSnap,
@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
       totalCountSnap,
       pendingSnapshot,
       deletionRequestsSnap,
+      modificationRequestsSnap,
     ] = await Promise.all([
       eventsRef.where("status", "==", "PENDING").count().get(),
       eventsRef.where("status", "==", "APPROVED").count().get(),
@@ -26,9 +27,15 @@ export async function GET(req: NextRequest) {
       eventsRef.count().get(),
       eventsRef.where("status", "==", "PENDING").get(),
       eventsRef.where("deletionRequested", "==", true).get(),
+      eventsRef.where("modificationRequested", "==", true).get(),
     ]);
 
     const deletionRequests = deletionRequestsSnap.docs.map((doc: any) => ({
+      id: doc.id,
+      ...doc.data(),
+    }));
+
+    const modificationRequests = modificationRequestsSnap.docs.map((doc: any) => ({
       id: doc.id,
       ...doc.data(),
     }));
@@ -39,6 +46,7 @@ export async function GET(req: NextRequest) {
       declined: declinedCountSnap.data().count || 0,
       total: totalCountSnap.data().count || 0,
       deletionRequests: deletionRequests.length,
+      modificationRequests: modificationRequests.length,
     };
 
     // Sort pending events oldest-first (FIFO review queue)
@@ -50,7 +58,6 @@ export async function GET(req: NextRequest) {
         return timeA - timeB;
       });
 
-    // ✅ Fetch analyses for all pending events IN PARALLEL (already was Promise.all, kept as-is)
     const pendingEvents = await Promise.all(
       pendingEventsData.map(async (event: any) => {
         const analysesSnap = await eventsRef
@@ -72,6 +79,7 @@ export async function GET(req: NextRequest) {
       stats,
       pendingEvents,
       deletionRequests,
+      modificationRequests,
     });
 
   } catch (error) {

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -25,11 +26,13 @@ import {
   Award,
   Trophy,
   ExternalLink,
+  Edit3,
 } from "lucide-react";
 import CampusVerifiedBadge from "@/components/CampusVerifiedBadge";
 import CreateEventStudio from "@/components/CreateEventStudio";
 import ManualEventForm from "@/components/ManualEventForm";
 import UploadCertificateModal from "@/components/UploadCertificateModal";
+const EditEventModal = dynamic(() => import("@/components/EditEventModal"), { ssr: false });
 import { useAuth, getDashboardRoute } from "@/context/AuthContext";
 import { useToast } from "@/components/Toast";
 import { getTimeGreeting } from "@/lib/time";
@@ -47,6 +50,7 @@ function StudentDashboardContent() {
   const [activeTab, setActiveTab] = useState<TabType>("AGENDA");
   // Inline delete confirmation — holds the eventId pending deletion
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editModalEvent, setEditModalEvent] = useState<any | null>(null);
 
 
   // Agenda Data (Saved events & conflicts)
@@ -640,7 +644,7 @@ function StudentDashboardContent() {
                             </h4>
                           </Link>
                           <div className="flex items-center gap-3 text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted mt-1">
-                            <span>{ev.date}</span>
+                            <span>{ev.endDate && ev.endDate !== ev.date ? `${ev.date} to ${ev.endDate}` : ev.date}</span>
                             <span>•</span>
                             <span>{ev.startTime} – {ev.endTime}</span>
                             <span>•</span>
@@ -845,7 +849,7 @@ function StudentDashboardContent() {
                     <div className="flex items-center gap-3 text-xs text-kalvium-muted dark:text-kalvium-dark-muted mt-2 flex-wrap">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5 text-kalvium-coral" />
-                        {ev.date}
+                        {ev.endDate && ev.endDate !== ev.date ? `${ev.date} to ${ev.endDate}` : ev.date}
                       </span>
                       <span>•</span>
                       <span className="flex items-center gap-1">
@@ -1229,17 +1233,31 @@ function StudentDashboardContent() {
                           </span>
                           {renderStatusBadge(ev.status)}
                           {ev.status === "APPROVED" && <CampusVerifiedBadge size="sm" />}
+                          {ev.isModified && (
+                            <span className="text-[10px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                              🔄 Updated Details
+                            </span>
+                          )}
                         </div>
                         <h3 className="text-base font-bold text-kalvium-text dark:text-kalvium-dark-text mb-1 truncate">
                           {ev.title}
                         </h3>
                         <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted">
-                          {ev.date} • {ev.startTime} – {ev.endTime} • {ev.venue}
+                          {ev.endDate && ev.endDate !== ev.date ? `${ev.date} to ${ev.endDate}` : ev.date} • {ev.startTime} – {ev.endTime} • {ev.venue}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEditModalEvent(ev)}
+                        className="px-3.5 py-1.5 rounded-full text-xs font-semibold text-kalvium-text dark:text-kalvium-dark-text hover:text-kalvium-coral bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt hover:bg-white dark:hover:bg-kalvium-dark-surface border border-kalvium-border dark:border-kalvium-dark-border transition shadow-soft-xs active:scale-95 flex items-center gap-1.5"
+                        title={ev.status === "APPROVED" ? "Request modification on approved event" : "Edit proposal draft"}
+                      >
+                        <Edit3 className="w-3.5 h-3.5 text-kalvium-coral" />
+                        <span>{ev.status === "APPROVED" ? "Request Edit" : "Edit Proposal"}</span>
+                      </button>
                       {ev.status === "APPROVED" && (
                         <Link
                           href={`/events/${ev.id}`}
@@ -1275,6 +1293,24 @@ function StudentDashboardContent() {
                       )}
                     </div>
                   </div>
+
+                  {/* Modification Pending Banner */
+                  ev.modificationRequested && (
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs space-y-1 animate-fade-in">
+                      <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>Modification Request Pending Campus Manager Approval</span>
+                      </div>
+                      <p className="text-amber-900/80 dark:text-amber-300/80 text-[11px]">
+                        <span className="font-semibold">Reason:</span> {ev.modificationReason || "Details correction requested"}
+                      </p>
+                      {ev.changesSummary && ev.changesSummary.length > 0 && (
+                        <p className="text-[11px] text-kalvium-muted pt-0.5">
+                          Proposed updates: {ev.changesSummary.map((c: any) => c.label || c.field).join(", ")}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Decline Feedback Banner */}
                   {ev.status === "DECLINED" && (

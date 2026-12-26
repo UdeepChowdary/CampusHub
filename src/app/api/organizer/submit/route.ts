@@ -37,6 +37,8 @@ export async function POST(req: NextRequest) {
       description,
       summary,
       date,
+      endDate,
+      isMultiDay,
       startTime,
       endTime,
       venue,
@@ -77,6 +79,17 @@ export async function POST(req: NextRequest) {
     if (!dateRegex.test(String(date).trim())) {
       return NextResponse.json(
         { error: "Invalid date format. Expected YYYY-MM-DD." },
+        { status: 400 }
+      );
+    }
+
+    const cleanDate = String(date).trim();
+    const cleanEndDate = endDate && dateRegex.test(String(endDate).trim()) ? String(endDate).trim() : cleanDate;
+    const isMulti = Boolean(isMultiDay || (cleanEndDate && cleanEndDate > cleanDate));
+
+    if (cleanEndDate < cleanDate) {
+      return NextResponse.json(
+        { error: "End date cannot be earlier than start date." },
         { status: 400 }
       );
     }
@@ -190,7 +203,9 @@ export async function POST(req: NextRequest) {
       title: safeTitle,
       description: safeDescription,
       summary: resolvedSummary,
-      date: date.trim(),
+      date: cleanDate,
+      endDate: cleanEndDate,
+      isMultiDay: isMulti,
       startTime: startTime.trim(),
       endTime: endTime.trim(),
       venue: safeVenue,

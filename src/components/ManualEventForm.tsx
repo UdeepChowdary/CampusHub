@@ -17,6 +17,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { compressImageFile } from "@/lib/image-compression";
 
 const CATEGORIES = [
   "Workshop", "Hackathon", "Cultural", "Technical",
@@ -48,6 +49,8 @@ export default function ManualEventForm({ onComplete }: ManualEventFormProps) {
   const [formData, setFormData] = useState({
     title: "",
     date: "",
+    endDate: "",
+    isMultiDay: false,
     startTime: "",
     endTime: "",
     venue: "",
@@ -113,10 +116,15 @@ export default function ManualEventForm({ onComplete }: ManualEventFormProps) {
     return () => clearTimeout(timer);
   }, [formData.title, formData.date, formData.startTime, formData.endTime, formData.venue]);
 
-  const handleManualThumbnailFile = (file: File) => {
+  const handleManualThumbnailFile = async (file: File) => {
     setPosterFile(file);
     setCustomThumbnailUrl("");
     setSelectedPresetId(null);
+    try {
+      const compressed = await compressImageFile(file, 1200, 0.82);
+      setPosterPreview(compressed);
+      return;
+    } catch {}
     // Use FileReader to get a persistent base64 data URL (blob: URLs are ephemeral)
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -139,6 +147,9 @@ export default function ManualEventForm({ onComplete }: ManualEventFormProps) {
 
     if (!formData.title.trim()) { setErrorMsg("Event title is required."); setSubmitting(false); return; }
     if (!formData.date.trim()) { setErrorMsg("Event date is required."); setSubmitting(false); return; }
+    if (formData.isMultiDay && formData.endDate && formData.endDate < formData.date) {
+      setErrorMsg("End date must be on or after start date for multi-day events."); setSubmitting(false); return;
+    }
     if (!formData.startTime.trim() || !formData.endTime.trim()) { setErrorMsg("Both start time and end time are required."); setSubmitting(false); return; }
     if (!formData.venue.trim()) { setErrorMsg("Event venue is required."); setSubmitting(false); return; }
 

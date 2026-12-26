@@ -1,6 +1,6 @@
 /**
  * Tamper-Evident Security Audit Logger.
- * Records security-sensitive operations (approvals, declines, role elevations, logins)
+ * Records security-sensitive operations (approvals, declines, role elevations, logins, modifications)
  * with timestamps, actor IDs, IP addresses, and actions.
  */
 
@@ -16,6 +16,10 @@ export interface SecurityAuditEvent {
     | "EVENT_DELETED"
     | "EVENT_ENROLLED"
     | "EVENT_ENROLLMENT_CANCELLED"
+    | "EVENT_MODIFIED_DIRECTLY"
+    | "EVENT_MODIFICATION_REQUESTED"
+    | "EVENT_MODIFICATION_APPROVED"
+    | "EVENT_MODIFICATION_REJECTED"
     | "PARTICIPATION_CERTIFICATE_UPLOADED"
     | "ROLE_TAMPER_DETECTED"
     | "RATE_LIMIT_EXCEEDED"

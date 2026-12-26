@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       .filter((doc) => doc.exists)
       .map((doc) => {
         const data = doc.data()!;
-        const isPast = isEventPast(data.date, data.endTime, now, data.startTime);
+        const isPast = isEventPast(data.date, data.endTime, now, data.startTime, data.endDate);
         const enrolledMeta = enrolledList.find((e) => e.eventId === doc.id);
         return {
           id: doc.id,

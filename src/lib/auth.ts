@@ -32,7 +32,7 @@ export function isValidSafeUrl(urlStr: string | null | undefined): boolean {
     return (
       parsed.protocol === "http:" || 
       parsed.protocol === "https:" || 
-      (parsed.protocol === "data:" && (lower.startsWith("data:image/png") || lower.startsWith("data:image/jpeg") || lower.startsWith("data:image/webp") || lower.startsWith("data:image/gif")))
+      (parsed.protocol === "data:" && (lower.startsWith("data:image/png") || lower.startsWith("data:image/jpeg") || lower.startsWith("data:image/jpg") || lower.startsWith("data:image/webp") || lower.startsWith("data:image/gif")))
     );
   } catch {
     // Allow root-relative paths e.g. /posters/... but NOT protocol-relative (//) or backslash evasion (/\\)

@@ -203,6 +203,8 @@ Return a valid JSON object strictly matching this schema:
 {
   "title": string,
   "date": "YYYY-MM-DD" or "Not specified",
+  "endDate": "YYYY-MM-DD" or "Not specified" (if event spans multiple days like a fest or hackathon, provide the end date),
+  "isMultiDay": boolean (true if event spans 2 or more days),
   "startTime": "e.g. 10:00 AM" or "Not specified",
   "endTime": "e.g. 01:00 PM" or "Not specified",
   "venue": string,
@@ -374,6 +376,8 @@ Respond with ONLY the JSON object. Do not include markdown codeblocks or convers
       return {
         title: sanitizeExtractedValue(parsed.title, "title"),
         date: sanitizeExtractedValue(parsed.date, "date"),
+        endDate: parsed.endDate && parsed.endDate !== "Not specified" ? sanitizeExtractedValue(parsed.endDate, "endDate") : undefined,
+        isMultiDay: Boolean(parsed.isMultiDay || (parsed.endDate && parsed.endDate !== "Not specified" && parsed.endDate !== parsed.date)),
         startTime: sanitizeExtractedValue(parsed.startTime, "startTime"),
         endTime: sanitizeExtractedValue(parsed.endTime, "endTime"),
         venue: sanitizeExtractedValue(parsed.venue, "venue"),

@@ -6,13 +6,14 @@
  *   eventA.start < eventB.end AND eventB.start < eventA.end
  * 
  * Back-to-back events (e.g. 10:00 AM - 12:00 PM and 12:00 PM - 1:00 PM) DO NOT clash.
- * Accurately detects overnight collisions across midnight boundaries.
+ * Accurately detects overnight collisions across midnight boundaries and multi-day spans.
  */
 
 export interface TimeSlot {
   id?: string;
   title: string;
   date: string;       // YYYY-MM-DD
+  endDate?: string;   // YYYY-MM-DD (optional for multi-day events)
   startTime: string;  // e.g. "10:00 AM" or "10:00"
   endTime: string;    // e.g. "12:00 PM" or "12:00"
   venue?: string;
@@ -89,7 +90,7 @@ export function formatMinutesToTime(minutes: number): string {
 
 /**
  * Converts a TimeSlot into absolute minute intervals since a reference epoch.
- * Enables clash detection across calendar days for overnight hackathons / events.
+ * Enables clash detection across calendar days for overnight hackathons and multi-day events.
  */
 function getSlotAbsoluteMinutes(slot: TimeSlot): { start: number; end: number } | null {
   const startMin = parseTimeToMinutes(slot.startTime);
@@ -103,14 +104,25 @@ function getSlotAbsoluteMinutes(slot: TimeSlot): { start: number; end: number } 
   const baseDays = Math.floor(Date.UTC(parts[0], parts[1] - 1, parts[2]) / (1000 * 60 * 60 * 24));
   const startAbsolute = baseDays * 1440 + startMin;
   const isOvernight = endMin <= startMin;
-  const endAbsolute = (baseDays + (isOvernight ? 1 : 0)) * 1440 + endMin;
+
+  let endBaseDays = baseDays;
+  if (slot.endDate && typeof slot.endDate === "string" && slot.endDate >= slot.date) {
+    const endParts = slot.endDate.split("-").map(Number);
+    if (endParts.length >= 3 && !isNaN(endParts[0]) && !isNaN(endParts[1]) && !isNaN(endParts[2])) {
+      endBaseDays = Math.floor(Date.UTC(endParts[0], endParts[1] - 1, endParts[2]) / (1000 * 60 * 60 * 24));
+    }
+  } else if (isOvernight) {
+    endBaseDays = baseDays + 1;
+  }
+
+  const endAbsolute = endBaseDays * 1440 + endMin;
 
   return { start: startAbsolute, end: endAbsolute };
 }
 
 /**
  * Checks if two events clash.
- * Accurately detects overlaps for same-day and overnight events.
+ * Accurately detects overlaps for same-day, overnight, and multi-day events.
  */
 export function checkTwoEventsClash(a: TimeSlot, b: TimeSlot): ClashResult {
   const absA = getSlotAbsoluteMinutes(a);

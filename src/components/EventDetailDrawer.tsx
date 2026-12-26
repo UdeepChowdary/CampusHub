@@ -20,6 +20,9 @@ import {
   Trash2,
   AlertTriangle,
   Award,
+  Edit3,
+  RefreshCw,
+  ArrowRight,
 } from "lucide-react";
 import CampusVerifiedBadge from "./CampusVerifiedBadge";
 import dynamic from "next/dynamic";
@@ -28,10 +31,11 @@ const EventAttendeesModal = dynamic(() => import("./EventAttendeesModal"), { ssr
 const RequestDeleteModal = dynamic(() => import("./RequestDeleteModal"), { ssr: false });
 const UploadCertificateModal = dynamic(() => import("./UploadCertificateModal"), { ssr: false });
 const EventHallOfFame = dynamic(() => import("./EventHallOfFame"), { ssr: false });
+const EditEventModal = dynamic(() => import("./EditEventModal"), { ssr: false });
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/Toast";
 import { useRouter } from "next/navigation";
-import { isStartingSoon, getHumanCountdown, isEventPast } from "@/lib/time";
+import { isStartingSoon, getHumanCountdown, isEventPast, formatHumanEventDate, getEventDurationDays } from "@/lib/time";
 
 import { EventCardData } from "./EventCard";
 
@@ -51,6 +55,9 @@ export default function EventDetailDrawer({
   const { user } = useAuth();
   const router = useRouter();
   const { success, error: toastError } = useToast();
+  
+  // Local active event state (updates in-place when edited)
+  const [currentEvent, setCurrentEvent] = useState<any>(event);
   const [isSaved, setIsSaved] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -65,6 +72,9 @@ export default function EventDetailDrawer({
   const [requestDeleteModalOpen, setRequestDeleteModalOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
+  // Edit Event modal state
+  const [editModalOpen, setEditModalOpen] = useState(false);
+
   // Certificate & Hall of Fame states (Part 2)
   const [certModalOpen, setCertModalOpen] = useState(false);
   const [refreshHallOfFame, setRefreshHallOfFame] = useState(0);
@@ -72,6 +82,10 @@ export default function EventDetailDrawer({
 
   const [clashModalOpen, setClashModalOpen] = useState(false);
   const [clashData, setClashData] = useState<any>(null);
+
+  useEffect(() => {
+    setCurrentEvent(event);
+  }, [event]);
 
   const fetchEnrollmentStatus = async (eventId: string) => {
     try {
@@ -110,7 +124,7 @@ export default function EventDetailDrawer({
 
   const handleOpenCertModal = () => {
     if (!user) {
-      router.push(`/login?redirect=/events/${event?.id || ""}`);
+      router.push(`/login?redirect=/events/${currentEvent?.id || ""}`);
       onClose();
       return;
     }
@@ -118,19 +132,23 @@ export default function EventDetailDrawer({
   };
 
   useEffect(() => {
-    if (event) {
-      setIsSaved(Boolean(event.isSaved));
-      setIsEnrolled(Boolean(event.isEnrolled));
-      setEnrolledCount(typeof event.enrolledCount === "number" ? event.enrolledCount : 0);
-      fetchEnrollmentStatus(event.id);
-      fetchUserParticipation(event.id);
+    if (currentEvent) {
+      setIsSaved(Boolean(currentEvent.isSaved));
+      setIsEnrolled(Boolean(currentEvent.isEnrolled));
+      setEnrolledCount(typeof currentEvent.enrolledCount === "number" ? currentEvent.enrolledCount : 0);
+      fetchEnrollmentStatus(currentEvent.id);
+      fetchUserParticipation(currentEvent.id);
     }
-  }, [event, user]);
+  }, [currentEvent, user]);
 
   // Close child modals or drawer on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
+        if (editModalOpen) {
+          setEditModalOpen(false);
+          return;
+        }
         if (certModalOpen) {
           setCertModalOpen(false);
           return;
@@ -150,9 +168,9 @@ export default function EventDetailDrawer({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, certModalOpen, attendeesModalOpen, requestDeleteModalOpen, clashModalOpen, onClose]);
+  }, [isOpen, editModalOpen, certModalOpen, attendeesModalOpen, requestDeleteModalOpen, clashModalOpen, onClose]);
 
-  // Lock body scroll when drawer is open to prevent background scroll interference
+  // Lock body scroll when drawer is open
   useEffect(() => {
     if (!isOpen) return;
     const originalOverflow = document.body.style.overflow;
@@ -162,26 +180,32 @@ export default function EventDetailDrawer({
     };
   }, [isOpen]);
 
-  if (!isOpen || !event) return null;
+  if (!isOpen || !currentEvent) return null;
 
-  const isPast = Boolean(event.isPast) || isEventPast(event.date, event.endTime, undefined, event.startTime);
-  const startingSoon = !isPast && isStartingSoon(event.date, event.startTime);
-  const countdownText = getHumanCountdown(event.date, event.startTime);
+  const isPast = Boolean(currentEvent.isPast) || isEventPast(currentEvent.date, currentEvent.endTime, undefined, currentEvent.startTime, currentEvent.endDate);
+  const startingSoon = !isPast && isStartingSoon(currentEvent.date, currentEvent.startTime, undefined, currentEvent.endTime, currentEvent.endDate);
+  const countdownText = getHumanCountdown(currentEvent.date, currentEvent.startTime, undefined, currentEvent.endTime, currentEvent.endDate);
+  const isMultiDay = Boolean(currentEvent.isMultiDay || (currentEvent.endDate && currentEvent.endDate !== currentEvent.date));
 
   const isManager = user?.role?.toUpperCase() === "CAMPUS_MANAGER";
   const isOrganizer = user?.role?.toUpperCase() === "ORGANIZER";
+  const isOwner = Boolean(user?.id && (currentEvent.organizerId === user.id || currentEvent.organizer?.id === user.id));
+  const canEdit = isManager || isOwner || isOrganizer;
   const isStaffOrManager = isManager || isOrganizer;
+
+  // Modification indicators
+  const isModified = Boolean(currentEvent.isModified) || (Array.isArray(currentEvent.recentChanges) && currentEvent.recentChanges.length > 0);
+  const dateWasModified = currentEvent.recentChanges?.some((c: any) => c.field === "date" || c.field === "startTime" || c.field === "endTime");
+  const venueWasModified = currentEvent.recentChanges?.some((c: any) => c.field === "venue");
 
   const handleSaveClick = async () => {
     if (isStaffOrManager) return;
 
     if (!user) {
-      // Redirect to login with the current event page as redirect target
-      router.push(`/login?redirect=/events/${event.id}`);
+      router.push(`/login?redirect=/events/${currentEvent.id}`);
       onClose();
       return;
     }
-
 
     if (isSaved) {
       executeToggle(false);
@@ -194,7 +218,7 @@ export default function EventDetailDrawer({
       const res = await fetch("/api/saved/check-clash", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId: event.id }),
+        body: JSON.stringify({ eventId: currentEvent.id }),
       });
 
       if (res.ok) {
@@ -208,10 +232,8 @@ export default function EventDetailDrawer({
       }
 
       await executeToggle(true);
-    } catch (err) {
-      console.error("Clash pre-check error:", err);
-      await executeToggle(true);
-    } finally {
+    } catch {
+      toastError("Failed to check schedule conflicts.");
       setSaving(false);
     }
   };
@@ -222,23 +244,31 @@ export default function EventDetailDrawer({
       const res = await fetch("/api/saved/toggle", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId: event.id }),
+        body: JSON.stringify({ eventId: currentEvent.id }),
       });
+
       if (res.ok) {
         const data = await res.json();
         setIsSaved(data.saved);
-        if (onSaveToggle) onSaveToggle(event.id, data.saved);
+        if (onSaveToggle) {
+          onSaveToggle(currentEvent.id, data.saved);
+        }
+        success(data.saved ? "Event added to your personal schedule!" : "Event removed from your schedule.");
+      } else {
+        const err = await res.json();
+        toastError(err.error || "Failed to update schedule.");
       }
-    } catch (err) {
-      console.error("Save toggle error:", err);
+    } catch {
+      toastError("Network error while updating schedule.");
     } finally {
       setSaving(false);
+      setClashModalOpen(false);
     }
   };
 
   const handleApplyClick = async () => {
     if (!user) {
-      router.push(`/login?redirect=/events/${event.id}`);
+      router.push(`/login?redirect=/events/${currentEvent.id}`);
       onClose();
       return;
     }
@@ -246,10 +276,7 @@ export default function EventDetailDrawer({
     setEnrolling(true);
     try {
       const method = isEnrolled ? "DELETE" : "POST";
-      const res = await fetch(`/api/events/${event.id}/apply`, {
-        method,
-      });
-
+      const res = await fetch(`/api/events/${currentEvent.id}/apply`, { method });
       if (res.ok) {
         const data = await res.json();
         setIsEnrolled(Boolean(data.isEnrolled));
@@ -266,21 +293,24 @@ export default function EventDetailDrawer({
         toastError(err.error || "Failed to update enrollment.");
       }
     } catch {
-      toastError("Enrollment request failed.");
+      toastError("Network error while updating enrollment.");
     } finally {
       setEnrolling(false);
     }
   };
 
   const handleManagerDelete = async () => {
-    if (!event) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
     setDeleting(true);
     try {
-      const res = await fetch(`/api/organizer/events/${event.id}`, {
+      const res = await fetch(`/api/organizer/events/${currentEvent.id}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        success("Event permanently deleted by Manager.");
+        success("Event deleted permanently.");
         onClose();
         router.refresh();
       } else {
@@ -309,12 +339,18 @@ export default function EventDetailDrawer({
           className="relative w-full max-w-xl bg-white dark:bg-kalvium-dark-surface border-l border-kalvium-border dark:border-kalvium-dark-border shadow-2xl h-full max-h-screen flex flex-col z-10 animate-slide-left overflow-hidden"
           data-lenis-prevent="true"
         >
-          {/* Top Bar - pinned and non-scrolling */}
+          {/* Top Bar */}
           <div className="shrink-0 bg-white/95 dark:bg-kalvium-dark-surface/95 backdrop-blur-md px-6 py-4 border-b border-kalvium-border dark:border-kalvium-dark-border flex items-center justify-between z-20">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="px-3 py-1 rounded-full text-xs font-medium bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border">
-                {event.category}
+                {currentEvent.category}
               </span>
+              {isModified && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-white flex items-center gap-1 shadow-xs">
+                  <RefreshCw size={11} className="shrink-0" />
+                  <span>{dateWasModified ? "Rescheduled" : venueWasModified ? "Venue Changed" : "Updated Details"}</span>
+                </span>
+              )}
               {isPast && (
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-muted border border-kalvium-border dark:border-kalvium-dark-border">
                   Past Event
@@ -323,16 +359,29 @@ export default function EventDetailDrawer({
               <CampusVerifiedBadge size="sm" />
             </div>
 
-            <button
-              onClick={onClose}
-              className="p-2 rounded-full text-kalvium-muted hover:text-kalvium-text dark:hover:text-kalvium-dark-text hover:bg-kalvium-surface-alt dark:hover:bg-kalvium-dark-surface-alt transition-colors active:scale-90"
-              title="Close (Esc)"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(true)}
+                  className="px-3 py-1 rounded-full text-xs font-bold text-kalvium-coral hover:bg-kalvium-coral-tint dark:hover:bg-kalvium-dark-coral-tint border border-kalvium-coral/30 flex items-center gap-1.5 transition active:scale-95 shadow-2xs"
+                  title="Modify or correct event details"
+                >
+                  <Edit3 size={13} />
+                  <span>Edit Details</span>
+                </button>
+              )}
+              <button
+                onClick={onClose}
+                className="p-2 rounded-full text-kalvium-muted hover:text-kalvium-text dark:hover:text-kalvium-dark-text hover:bg-kalvium-surface-alt dark:hover:bg-kalvium-dark-surface-alt transition-colors active:scale-90"
+                title="Close (Esc)"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
 
-          {/* Drawer Body - smooth native scrolling */}
+          {/* Drawer Body */}
           <div
             className="p-6 space-y-6 flex-1 min-h-0 overflow-y-auto overscroll-contain pb-8 focus:outline-none"
             data-lenis-prevent="true"
@@ -340,8 +389,8 @@ export default function EventDetailDrawer({
             {/* Poster Media Box */}
             <div className="relative rounded-2xl overflow-hidden bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border shadow-sm group">
               <Image
-                src={event.posterUrl}
-                alt={event.title}
+                src={currentEvent.posterUrl}
+                alt={currentEvent.title}
                 width={800}
                 height={800}
                 className="w-full h-auto object-contain max-h-[500px] transition-transform duration-500 ease-editorial group-hover:scale-[1.015]"
@@ -362,14 +411,82 @@ export default function EventDetailDrawer({
               ) : null}
             </div>
 
+            {/* Modification Notice Banner if Event Details Were Corrected */}
+            {isModified && (
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 shadow-soft-xs space-y-3 animate-fade-in">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                    <RefreshCw size={16} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                        Notice: Event Details Were Corrected &amp; Verified
+                      </h4>
+                      {currentEvent.lastModifiedAt && (
+                        <span className="text-[10px] text-amber-700/80 dark:text-amber-400 font-medium">
+                          • {new Date(currentEvent.lastModifiedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                        </span>
+                      )}
+                    </div>
+                    {currentEvent.modificationNote && (
+                      <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-1 italic">
+                        &quot;{currentEvent.modificationNote}&quot;
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* What Changed Summary */}
+                {Array.isArray(currentEvent.recentChanges) && currentEvent.recentChanges.length > 0 && (
+                  <div className="pt-2 border-t border-amber-500/20 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-400 block">
+                      Summary of Corrected Details:
+                    </span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {currentEvent.recentChanges.map((change: any, idx: number) => (
+                        <div key={idx} className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/80 dark:bg-kalvium-dark-surface/80 text-xs border border-amber-500/20 shadow-2xs">
+                          <span className="font-semibold text-kalvium-text dark:text-kalvium-dark-text shrink-0">
+                            {change.label || change.field}:
+                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0 text-right">
+                            <span className="line-through text-kalvium-muted text-[11px] truncate max-w-[120px]">
+                              {change.oldValue}
+                            </span>
+                            <ArrowRight size={12} className="text-kalvium-coral shrink-0" />
+                            <span className="font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[160px]">
+                              {change.newValue}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Pending Modification Notice for Organizer / Manager */}
+            {currentEvent?.modificationRequested && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs space-y-2 animate-fade-in">
+                <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+                  <AlertTriangle size={15} />
+                  <span>Modification Request Pending Campus Manager Approval</span>
+                </div>
+                <p className="text-kalvium-text dark:text-kalvium-dark-text">
+                  <strong>Stated Reason:</strong> {currentEvent.modificationReason || "Corrected event details"}
+                </p>
+              </div>
+            )}
+
             {/* Event Title */}
             <div>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-kalvium-text dark:text-kalvium-dark-text tracking-tight leading-tight">
-                {event.title}
+                {currentEvent.title}
               </h2>
-              {event.summary && (
+              {currentEvent.summary && (
                 <p className="text-sm text-kalvium-muted dark:text-kalvium-dark-muted mt-2 leading-relaxed font-normal">
-                  {event.summary}
+                  {currentEvent.summary}
                 </p>
               )}
             </div>
@@ -379,15 +496,29 @@ export default function EventDetailDrawer({
               <div className="flex items-start gap-3 text-kalvium-text dark:text-kalvium-dark-text">
                 <Calendar className="w-4 h-4 text-kalvium-coral shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">{countdownText}</p>
-                  <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">Date: {event.date}</p>
+                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text flex items-center gap-1.5">
+                    <span>{isMultiDay ? formatHumanEventDate(currentEvent.date, currentEvent.endDate) : countdownText}</span>
+                    {isMultiDay && (
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+                        {getEventDurationDays(currentEvent.date, currentEvent.endDate)} Days
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted flex items-center gap-1.5">
+                    <span>{isMultiDay ? `${currentEvent.date} – ${currentEvent.endDate}` : `Date: ${currentEvent.date}`}</span>
+                    {dateWasModified && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                        Corrected Date
+                      </span>
+                    )}
+                  </p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 text-kalvium-text dark:text-kalvium-dark-text">
                 <Clock className="w-4 h-4 text-kalvium-muted shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">{event.startTime} – {event.endTime}</p>
+                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">{currentEvent.startTime} – {currentEvent.endTime}</p>
                   <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">Scheduled campus time</p>
                 </div>
               </div>
@@ -395,7 +526,14 @@ export default function EventDetailDrawer({
               <div className="flex items-start gap-3 text-kalvium-text dark:text-kalvium-dark-text">
                 <MapPin className="w-4 h-4 text-kalvium-muted shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">{event.venue}</p>
+                  <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text flex items-center gap-1.5">
+                    <span>{currentEvent.venue}</span>
+                    {venueWasModified && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 shrink-0">
+                        New Venue
+                      </span>
+                    )}
+                  </p>
                   <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">Campus location</p>
                 </div>
               </div>
@@ -404,7 +542,7 @@ export default function EventDetailDrawer({
                 <User className="w-4 h-4 text-kalvium-muted shrink-0 mt-0.5" />
                 <div>
                   <p className="font-semibold text-kalvium-text dark:text-kalvium-dark-text">
-                    {event.organizerName || (event as any).organizer?.name || "Campus Host"}
+                    {currentEvent.organizerName || currentEvent.organizer?.name || "Campus Host"}
                   </p>
                   <p className="text-[11px] text-kalvium-muted dark:text-kalvium-dark-muted">Official host</p>
                 </div>
@@ -434,7 +572,7 @@ export default function EventDetailDrawer({
               </div>
             </div>
 
-            {/* Certificate & Awards Quick Action Banner / Verified Card (Part 2) */}
+            {/* Certificate & Awards Quick Action Banner */}
             {userParticipation ? (
               <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-kalvium-success/10 to-emerald-500/5 border border-emerald-500/30 shadow-soft-xs space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -488,15 +626,14 @@ export default function EventDetailDrawer({
               </div>
             ) : null}
 
-
             {/* Secondary Registration Link if available */}
-            {event.registrationUrl &&
-              event.registrationUrl !== "Not specified" &&
-              (event.registrationUrl.startsWith("http://") ||
-                event.registrationUrl.startsWith("https://")) && (
+            {currentEvent.registrationUrl &&
+              currentEvent.registrationUrl !== "Not specified" &&
+              (currentEvent.registrationUrl.startsWith("http://") ||
+                currentEvent.registrationUrl.startsWith("https://")) && (
               <div>
                 <a
-                  href={event.registrationUrl}
+                  href={currentEvent.registrationUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between p-3.5 rounded-2xl bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral/50 text-kalvium-text dark:text-kalvium-dark-text font-medium transition-all duration-200 active:scale-[0.99] group text-xs"
@@ -528,22 +665,22 @@ export default function EventDetailDrawer({
             </div>
 
             {/* Full Description */}
-            {event.description && (
+            {currentEvent.description && (
               <div className="space-y-2 pt-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-kalvium-muted dark:text-kalvium-dark-muted">
                   About this event
                 </h3>
                 <p className="text-xs text-kalvium-muted dark:text-kalvium-dark-muted leading-relaxed whitespace-pre-line">
-                  {event.description}
+                  {currentEvent.description}
                 </p>
               </div>
             )}
 
             {/* Tags */}
-            {event.tags && (
+            {currentEvent.tags && (
               <div className="pt-2">
                 <div className="flex flex-wrap gap-1.5">
-                  {event.tags.split(",").map((t: string) => (
+                  {(Array.isArray(currentEvent.tags) ? currentEvent.tags : currentEvent.tags.split(",")).map((t: string) => (
                     <span
                       key={t}
                       className="px-3 py-1 rounded-full text-xs bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-muted dark:text-kalvium-dark-muted border border-kalvium-border dark:border-kalvium-dark-border font-medium"
@@ -555,11 +692,11 @@ export default function EventDetailDrawer({
               </div>
             )}
 
-            {/* Hall of Fame & Participants Showcase (Part 2) */}
+            {/* Hall of Fame & Participants Showcase */}
             <div className="pt-2">
               <EventHallOfFame
-                eventId={event.id}
-                eventTitle={event.title}
+                eventId={currentEvent.id}
+                eventTitle={currentEvent.title}
                 canUpload={Boolean(user)}
                 onOpenUploadModal={handleOpenCertModal}
                 refreshTrigger={refreshHallOfFame}
@@ -567,10 +704,10 @@ export default function EventDetailDrawer({
               />
             </div>
 
-            {/* Deep link fallback */}
+            {/* Deep link permalink */}
             <div className="pt-4 border-t border-kalvium-border dark:border-kalvium-dark-border text-center">
               <Link
-                href={`/events/${event.id}`}
+                href={`/events/${currentEvent.id}`}
                 className="text-xs text-kalvium-muted hover:text-kalvium-coral transition-colors font-medium"
               >
                 Open dedicated permalink page ↗
@@ -581,14 +718,25 @@ export default function EventDetailDrawer({
           {/* Sticky Frosted-Glass Bottom Bar */}
           {isManager ? (
             <div className="shrink-0 sticky bottom-0 bg-white/95 dark:bg-kalvium-dark-surface/95 backdrop-blur-md px-6 py-4 border-t border-kalvium-border dark:border-kalvium-dark-border z-30 space-y-2">
-              <button
-                type="button"
-                onClick={() => setAttendeesModalOpen(true)}
-                className="w-full py-3 px-5 rounded-full text-xs font-bold flex items-center justify-center gap-2 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition shadow-soft-xs active:scale-[0.98]"
-              >
-                <Users className="w-4 h-4" />
-                <span>View Enrolled Students ({enrolledCount})</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(true)}
+                  className="w-full py-2.5 px-4 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition shadow-soft-xs active:scale-[0.98]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Direct Edit Details</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttendeesModalOpen(true)}
+                  className="w-full py-2.5 px-4 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition shadow-soft-xs active:scale-[0.98]"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Roster ({enrolledCount})</span>
+                </button>
+              </div>
+
               <Link
                 href="/dashboard/manager"
                 className="w-full py-2.5 px-5 rounded-full text-xs font-semibold flex items-center justify-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-[0.98]"
@@ -623,25 +771,28 @@ export default function EventDetailDrawer({
                   <span>Delete Event (Manager Action)</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleOpenCertModal}
-                className="w-full py-2.5 px-5 rounded-full text-xs font-bold flex items-center justify-center gap-2 border border-kalvium-coral/30 bg-kalvium-coral/10 hover:bg-kalvium-coral text-kalvium-coral hover:text-white transition active:scale-[0.98]"
-              >
-                <Award className="w-3.5 h-3.5" />
-                <span>{userParticipation ? "Edit Certificate / Record" : "Upload Certificate / Record"}</span>
-              </button>
             </div>
           ) : isOrganizer ? (
             <div className="shrink-0 sticky bottom-0 bg-white/95 dark:bg-kalvium-dark-surface/95 backdrop-blur-md px-6 py-4 border-t border-kalvium-border dark:border-kalvium-dark-border z-30 space-y-2">
-              <button
-                type="button"
-                onClick={() => setAttendeesModalOpen(true)}
-                className="w-full py-3 px-5 rounded-full text-xs font-bold flex items-center justify-center gap-2 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition shadow-soft-xs active:scale-[0.98]"
-              >
-                <Users className="w-4 h-4" />
-                <span>View Enrolled Students ({enrolledCount})</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(true)}
+                  className="w-full py-2.5 px-4 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 bg-kalvium-coral text-white hover:bg-kalvium-coral-hover transition shadow-soft-xs active:scale-[0.98]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Event Details</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttendeesModalOpen(true)}
+                  className="w-full py-2.5 px-4 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition shadow-soft-xs active:scale-[0.98]"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Roster ({enrolledCount})</span>
+                </button>
+              </div>
+
               <Link
                 href="/dashboard/organizer"
                 className="w-full py-2.5 px-5 rounded-full text-xs font-semibold flex items-center justify-center gap-2 bg-kalvium-surface-alt dark:bg-kalvium-dark-surface-alt text-kalvium-text dark:text-kalvium-dark-text border border-kalvium-border dark:border-kalvium-dark-border hover:border-kalvium-coral transition active:scale-[0.98]"
@@ -649,7 +800,7 @@ export default function EventDetailDrawer({
                 <Sparkles className="w-4 h-4 text-kalvium-coral" />
                 <span>Organizer Dashboard</span>
               </Link>
-              {(event as any).deletionRequested ? (
+              {(currentEvent as any).deletionRequested ? (
                 <div className="p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-center">
                   <span className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center justify-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5" />
@@ -670,7 +821,6 @@ export default function EventDetailDrawer({
           ) : (
             <div className="shrink-0 sticky bottom-0 bg-white/95 dark:bg-kalvium-dark-surface/95 backdrop-blur-md px-6 py-4 border-t border-kalvium-border dark:border-kalvium-dark-border z-30 space-y-2">
               {isPast ? (
-                /* Concluded Event: Single primary action to upload or edit certificate */
                 <button
                   type="button"
                   onClick={handleOpenCertModal}
@@ -684,7 +834,6 @@ export default function EventDetailDrawer({
                   </span>
                 </button>
               ) : (
-                /* Upcoming Event: Apply / Enroll and Save to Schedule */
                 <>
                   <button
                     onClick={handleApplyClick}
@@ -754,11 +903,11 @@ export default function EventDetailDrawer({
           onConfirmSave={() => executeToggle(true)}
           conflictingEvent={clashData.conflictingEvent}
           currentEvent={{
-            title: event.title,
-            startTime: event.startTime,
-            endTime: event.endTime,
-            venue: event.venue,
-            date: event.date,
+            title: currentEvent.title,
+            startTime: currentEvent.startTime,
+            endTime: currentEvent.endTime,
+            venue: currentEvent.venue,
+            date: currentEvent.date,
           }}
           overlapStr={clashData.overlap?.formatted || "Direct Overlap"}
         />
@@ -768,23 +917,42 @@ export default function EventDetailDrawer({
       <EventAttendeesModal
         isOpen={attendeesModalOpen}
         onClose={() => setAttendeesModalOpen(false)}
-        eventId={event.id}
-        eventTitle={event.title}
-        eventDate={event.date}
-        eventVenue={event.venue}
+        eventId={currentEvent.id}
+        eventTitle={currentEvent.title}
+        eventDate={currentEvent.date}
+        eventVenue={currentEvent.venue}
       />
 
       {/* Organizer Request Deletion Modal */}
       <RequestDeleteModal
         isOpen={requestDeleteModalOpen}
         onClose={() => setRequestDeleteModalOpen(false)}
-        eventId={event.id}
-        eventTitle={event.title}
-        eventDate={event.date}
-        eventVenue={event.venue}
+        eventId={currentEvent.id}
+        eventTitle={currentEvent.title}
+        eventDate={currentEvent.date}
+        eventVenue={currentEvent.venue}
         onSuccess={() => {
           onClose();
           router.refresh();
+        }}
+      />
+
+      {/* Edit / Modify Event Modal */}
+      <EditEventModal
+        isOpen={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        event={currentEvent}
+        userRole={user?.role}
+        onSuccess={(updated) => {
+          if (updated) {
+            setCurrentEvent(updated);
+          } else {
+            setCurrentEvent((prev: any) => ({
+              ...prev,
+              modificationRequested: true,
+            }));
+          }
+          fetchEnrollmentStatus(currentEvent.id);
         }}
       />
 
@@ -792,14 +960,14 @@ export default function EventDetailDrawer({
       <UploadCertificateModal
         isOpen={certModalOpen}
         onClose={() => setCertModalOpen(false)}
-        eventId={event.id}
-        eventTitle={event.title}
-        eventDate={event.date}
-        eventVenue={event.venue}
+        eventId={currentEvent.id}
+        eventTitle={currentEvent.title}
+        eventDate={currentEvent.date}
+        eventVenue={currentEvent.venue}
         onSuccess={() => {
           setRefreshHallOfFame((prev) => prev + 1);
-          fetchEnrollmentStatus(event.id);
-          fetchUserParticipation(event.id);
+          fetchEnrollmentStatus(currentEvent.id);
+          fetchUserParticipation(currentEvent.id);
         }}
       />
     </>
