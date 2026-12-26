@@ -8,11 +8,13 @@
 
 Verified campus events platform built with Next.js 14 and Firebase — turn event flyers into staff-approved listings with automatic schedule clash detection.
 
-**[Live Demo](https://campus-hub-lilac.vercel.app)** · **[Releases (v1.1.0)](https://github.com/UdeepChowdary/CampusHub/releases)** · **[Quick Start](#quick-start)** · **[API Reference](#api-reference)**
+**[Live Demo](https://campus-hub-lilac.vercel.app)** · **[Watch Launch Video](docs/campushub-launch-edit.mp4)** · **[Releases (v1.1.0)](https://github.com/UdeepChowdary/CampusHub/releases)** · **[Quick Start](#quick-start)** · **[API Reference](#api-reference)**
 
 </div>
 
 ![CampusHub landing page preview](docs/assets/campushub-hero.png)
+
+> **[Watch the 34-second 1080p launch video (`docs/campushub-launch-edit.mp4`)](https://github.com/UdeepChowdary/CampusHub/blob/main/docs/campushub-launch-edit.mp4)** — covers verified discovery, Google-only onboarding, the three campus portals, and clash-free scheduling.
 
 ## Why CampusHub exists
 
